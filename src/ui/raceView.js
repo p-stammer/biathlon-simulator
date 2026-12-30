@@ -4,6 +4,7 @@ import { formatGap, formatTime } from '../core/race.js';
 import { BOX_LEN, cornerLimit } from '../core/physics.js';
 import { clamp, lerp } from '../core/rng.js';
 import { NATIONS, fullName } from '../data/roster.js';
+import { outline, slopeColor } from './courseMap.js';
 
 const BRAKE = 0.12, TUCK = 0.27; // Zonen des Temporeglers von unten
 const HTML = `
@@ -11,9 +12,10 @@ const HTML = `
 <div class="hud">
   <div class="top"><div><b data-h="rank"></b><span data-h="gap"></span></div>
     <div class="right"><b data-h="speed"></b><span data-h="lap"></span><span data-h="shots" class="dots"></span></div></div>
-  <canvas class="map" width="300" height="70" aria-hidden="true"></canvas>
+  <canvas class="map" width="288" height="384" aria-hidden="true"></canvas>
   <div class="chips"><span data-h="lead" class="chip" hidden></span><span data-h="draft" class="chip" hidden>Windschatten</span><span data-h="corner" class="chip warn" hidden></span></div>
   <div class="toast" data-h="toast" role="status"></div>
+  <div class="board" data-h="board" hidden></div>
   <div class="steer" data-h="steer"><i></i><span>Lenken: seitlich ziehen</span></div>
   <button class="push" data-h="push" hidden>Anschieben</button>
   <div class="tempo" data-h="tempo" role="slider" tabindex="0" aria-label="Tempo" aria-valuemin="0" aria-valuemax="100"><em class="base"></em><i></i>
@@ -40,6 +42,7 @@ export class RaceView {
     this.off = [];
     this.#bind();
     this.#profile();
+    this.hold = race.massed && race.player?.startTime === 0 && !race.time ? 4 : 0; // Kamerafahrt vor dem Startschuss
     this.last = performance.now();
     this.#await(() => race.player && race.time >= race.player.startTime - 4 && race.player.state === 'waiting' || race.player?.state === 'ski', race.teams ? 'Deine Mitläufer sind unterwegs' : 'Vor dir starten die Ersten');
     this.loop = (now) => this.#frame(now);
@@ -115,14 +118,20 @@ export class RaceView {
     const me = race.player;
     this.#input(me);
     let rest = Math.min(real, 0.07);
+    if (this.hold > 0) {
+      this.hold -= real; rest = 0;
+      if (this.hold < 3) { this.h.toast.textContent = this.hold > 0 ? `Start in ${Math.ceil(this.hold)}` : ''; this.h.toast.className = 'toast on'; }
+    }
     while (rest > 1e-4) { const dt = Math.min(rest, 1 / 45); race.step(dt); rest -= dt; }
     this.#events(me);
     if (this.range) this.range.update(real);
-    else this.scene.draw(me, real);
+    const aiming = this.range && this.range.phase !== 'setup';
+    this.root.classList.toggle('settling', !!this.range && !aiming);
+    this.scene.draw(me, real, { shot: this.range ? (aiming ? 'aim' : 'range') : me.state === 'waiting' && (this.hold > 0.9 || me.startTime - race.time > 0.9) ? 'intro' : me.state === 'done' ? 'finish' : 'chase' });
     this.#hud(me, now);
     if (me.state === 'done') {
       this.finishedAt ??= race.time;
-      if (race.time - this.finishedAt > 2.5) this.#await(() => false, 'Warten auf die Konkurrenz');
+      if (race.time - this.finishedAt > 5) this.#await(() => false, 'Warten auf die Konkurrenz');
     }
   }
 
@@ -156,6 +165,7 @@ export class RaceView {
       if (e.sk !== me) continue;
       if (e.type === 'start') this.#toast('Los geht’s!');
       if (e.type === 'fall') this.#toast('Gestürzt! Gleich geht es weiter.', 'bad');
+      if (e.type === 'split') { this.board = { cp: e.split.cp, until: race.time + (e.split.cp.label.startsWith('Nach') ? 8 : 5) }; this.boardAt = 0; }
       if (e.type === 'split' && !race.massed) this.#toast(`${e.split.rank}. Zwischenzeit ${e.split.rank === 1 ? formatTime(e.split.net) : formatGap(e.split.gap)}`, e.split.rank <= 10 ? 'good' : '');
       if (e.type === 'range-in') this.#openRange(me);
       if (e.type === 'range-out') {
@@ -165,7 +175,7 @@ export class RaceView {
         else this.#toast(e.misses === 1 ? '1 Strafrunde' : `${e.misses} Strafrunden`, 'bad');
         this.tempo = Math.max(this.tempo, 0.5);
       }
-      if (e.type === 'finish') this.#toast('Im Ziel!', 'good');
+      if (e.type === 'finish') { this.#toast('Im Ziel!', 'good'); if (!race.teams) this.board = { finish: true, until: race.time + 9 }; }
     }
   }
 
@@ -230,25 +240,58 @@ export class RaceView {
     h.tempo.setAttribute('aria-valuenow', Math.round(this.tempo * 100));
     h.steer.querySelector('i').style.transform = `translateX(${this.steer * 42}px)`;
     if (this.race.time > this.toastUntil) h.toast.classList.remove('on');
+    this.#board(me);
     this.#drawMap(me);
   }
 
-  /** Höhenprofil der Runde mit allen Läufern in der Nähe. */
+  /** Zwischenstand: die ersten drei und die Plätze um dich herum. Neue Zeiten rücken live nach. */
+  #board(me) {
+    const { board, race } = this, el = this.h.board;
+    el.hidden = !board || race.time > board.until || me.state === 'range';
+    this.root.classList.toggle('boarded', !el.hidden);
+    if (el.hidden || race.time < this.boardAt) return;
+    this.boardAt = race.time + 0.3;
+    const all = (board.finish ? race.skiers.filter((s) => s.state === 'done').map((sk) => ({ sk, net: sk.net })) : board.cp.times.filter((t) => t.leg === me.leg)).sort((a, b) => a.net - b.net);
+    const mine = all.findIndex((t) => t.sk === me);
+    if (mine < 0) { el.hidden = true; return; }
+    const pick = [...new Set([0, 1, 2, mine - 1, mine, mine + 1])].filter((i) => i >= 0 && i < all.length).sort((a, b) => a - b);
+    const shot = !board.finish && /^Nach Schießen (\d)/.exec(board.cp.label), n = shot ? +shot[1] - 1 : 0;
+    const miss = (sk) => (board.finish ? sk.shoots.reduce((a, s) => a + s.misses, 0) : sk.shoots[n]?.misses ?? 0);
+    const counts = shot || board.finish;
+    el.replaceChildren();
+    const row = (cls, ...cells) => { const r = document.createElement('div'); r.className = cls; for (const c of cells) { const s = document.createElement('span'); if (c?.color) { s.style.background = c.color; s.className = 'nat'; } else s.textContent = c; r.append(s); } el.append(r); };
+    row('cap', board.finish ? 'Ziel' : shot ? `Nach dem ${n + 1}. Schießen` : board.cp.label, counts ? 'Fehler' : '');
+    let prev = -1;
+    for (const i of pick) {
+      const { sk, net } = all[i];
+      row(`${sk === me ? 'me' : ''} ${i > prev + 1 ? 'cut' : ''}`, `${i + 1}`, { color: NATIONS[sk.athlete.nation].color }, sk.athlete.last, counts ? `${miss(sk)}` : '', i === 0 ? formatTime(net) : formatGap(net - all[0].net));
+      prev = i;
+    }
+  }
+
+  /** Karte und Höhenprofil einmal vorzeichnen, danach nur noch die Punkte. */
   #profile() {
-    const t = this.race.track, ys = [];
-    for (let i = 0; i <= 150; i++) ys.push(t.heightAt((i / 150) * t.length));
-    const lo = Math.min(...ys), hi = Math.max(...ys);
-    this.prof = ys.map((y) => 58 - ((y - lo) / (hi - lo)) * 42);
+    const t = this.race.track, W = 288, H = 288;
+    this.way = outline(t, W, H, 26);
+    const lo = Math.min(...t.y), hi = Math.max(...t.y);
+    this.prof = [...t.y].map((y, i) => [16 + (i / t.n) * (W - 32), 364 - ((y - lo) / (hi - lo)) * 64]);
+    const c = this.mapBase = Object.assign(document.createElement('canvas'), { width: W, height: 384 }), g = c.getContext('2d');
+    g.fillStyle = 'rgba(255,255,255,.88)'; g.beginPath(); g.roundRect(0, 0, W, 384, 30); g.fill();
+    g.lineCap = g.lineJoin = 'round';
+    for (const [pts, w] of [[this.way, 11], [this.prof, 7]]) for (let i = 0; i < t.n; i++) {
+      if (i === t.n - 1 && pts === this.prof) break;
+      const a = pts[i], b = pts[(i + 1) % t.n];
+      g.strokeStyle = slopeColor(t.grade[i]); g.lineWidth = w; g.beginPath(); g.moveTo(...a); g.lineTo(...b); g.stroke();
+    }
+    const [x, y] = this.way[0]; g.fillStyle = '#10192b'; g.fillRect(x - 13, y - 13, 26, 26); g.fillStyle = '#fff'; g.fillRect(x - 9, y - 9, 9, 9); g.fillRect(x, y, 9, 9);
   }
   #drawMap(me) {
-    const g = this.map, L = this.race.track.length;
-    g.clearRect(0, 0, 300, 70);
-    g.beginPath(); g.moveTo(0, 70);
-    this.prof.forEach((y, i) => g.lineTo(i * 2, y));
-    g.lineTo(300, 70); g.fillStyle = 'rgba(255,255,255,.85)'; g.fill();
-    const dot = (s, r, c) => { const f = clamp(this.race.track.wrap(s) / L, 0, 1) * 150, i = Math.floor(f); g.beginPath(); g.arc(f * 2, this.prof[Math.min(150, i)] - 4, r, 0, 7); g.fillStyle = c; g.fill(); };
-    for (const s of this.race.skiers) if (s !== me && s.state === 'ski' && s.track === this.race.track) dot(s.dist, 3.5, NATIONS[s.athlete.nation].color);
-    if (me.track === this.race.track) { dot(me.dist, 7, '#10192b'); dot(me.dist, 5, '#ffd60a'); }
+    const g = this.map, t = this.race.track;
+    g.clearRect(0, 0, 288, 384); g.drawImage(this.mapBase, 0, 0);
+    const dot = (pts, s, r, c) => { g.beginPath(); g.arc(...pts[Math.min(t.n - 1, Math.floor(t.wrap(s) / t.step))], r, 0, 7); g.fillStyle = c; g.fill(); };
+    for (const s of this.race.skiers) if (s !== me && s.state === 'ski' && s.track === t) { dot(this.way, s.dist, 9, '#fff'); dot(this.way, s.dist, 7, NATIONS[s.athlete.nation].color); }
+    const at = me.track === t ? me.dist : 0;
+    for (const p of [this.way, this.prof]) { dot(p, at, 17, '#10192b'); dot(p, at, 12, '#ffd60a'); }
   }
 
   destroy() {

@@ -1,9 +1,10 @@
-import { ATTRS, CLASSES, MIN_RATING, POOLS, bodyProfile, overall, pointCost, pointsLeft } from '../core/attributes.js';
+import { ATTRS, CLASSES, MIN_RATING, POOLS, MAX_RATING, bodyProfile, devFactor, devLabel, overall, pointsLeft } from '../core/attributes.js';
 import { DIFFICULTY, FORMATS, LENGTHS, formatGap, formatTime } from '../core/race.js';
 import { CALENDAR, FOCUS, OFFSEASON, PLANS, coachScore, currentEvent, currentFormat, getPlayer, nationRanking, playerStarts, seasonLabel, standings, trainingPreview } from '../core/season.js';
 import { BEARDS, HAIR, HEADWEAR, LENS, SKIN, SKIS, STYLES } from '../render/looks.js';
 import { NATIONS, fullName } from '../data/roster.js';
 import { VENUES } from '../data/venues.js';
+import { courseMap } from './courseMap.js';
 
 export const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const n1 = (x) => x.toFixed(1).replace('.', ',');
@@ -78,13 +79,13 @@ export function homeScreen(career, ui) {
   if (career.phase === 'seasonEnd') return shell(career, 'home', seasonEnd(career), '<button class="main" data-act="new-season">Neue Saison beginnen</button>');
   if (career.phase === 'event') {
     const e = currentEvent(career), fmt = currentFormat(career), f = FORMATS[fmt], starts = playerStarts(career);
-    const why = !career.onTeam ? 'Du bist nicht im Team und schaust zu.' : fmt === 'pursuit' ? 'Nur die besten 60 aus dem Sprint starten.' : fmt === 'mass' ? 'Nur die besten 25 im Weltcup und fünf vom Wochenende starten.' : fmt === 'relay' ? 'Vier andere waren dem Trainer lieber, oder dein Team stellt keine Staffel.' : '';
+    const why = !career.onTeam ? 'Du bist nicht im Team und läufst an diesem Wochenende im IBU-Cup.' : fmt === 'pursuit' ? 'Nur die besten 60 aus dem Sprint starten.' : fmt === 'mass' ? 'Nur die besten 25 im Weltcup und fünf vom Wochenende starten.' : fmt === 'relay' ? 'Vier andere waren dem Trainer lieber, oder dein Team stellt keine Staffel.' : '';
     return shell(career, 'home', `${news}<section class="next"><p>${e.champs ? 'Weltmeisterschaft' : 'Weltcup'} ${VENUES[e.venue].name}, ${e.date}</p><h2>${f.name}</h2>
       <p>${f.legs ? '4 × ' : ''}${f.laps} Runden, ${f.shoots.map((s) => (s === 'prone' ? 'liegend' : 'stehend')).join(', ')}. ${f.timePenalty ? `${LENGTHS[career.length].timePenalty} Strafsekunden je Fehler.` : 'Strafrunde je Fehler.'}${f.spares ? ' Drei Nachlader je Schießen.' : ''}</p>
       <ol class="days">${e.races.map((r, i) => `<li class="${i < career.raceIndex ? 'done' : i === career.raceIndex ? 'now' : ''}">${FORMATS[r].name}</li>`).join('')}</ol>
       ${starts && fmt === 'relay' ? `<h3>Deine Position</h3>${seg('leg', [[0, 'Start'], [1, '2.'], [2, '3.'], [3, 'Schluss']], ui.leg)}` : ''}
-      ${starts ? '' : `<p class="news bad">Nicht am Start. ${why}</p>`}</section>${state}`,
-    starts ? '<button data-act="simulate">Simulieren</button><button class="main" data-act="race">Rennen starten</button>' : '<button class="main" data-act="simulate">Ergebnis ansehen</button>');
+      ${starts ? '' : `<p class="news bad">Nicht am Start. ${why}</p>`}</section><section><h2>Strecke</h2>${courseMap(e.venue)}</section>${state}`,
+    starts ? '<button data-act="simulate">Simulieren</button><button class="main" data-act="race">Rennen starten</button>' : `<button data-act="simulate">Ergebnis ansehen</button><button class="main" data-act="skip">Weiter</button>`);
   }
   const off = career.phase === 'offseason';
   const title = off ? `Vorbereitung: ${OFFSEASON[career.block]}` : `Trainingswoche vor ${VENUES[CALENDAR[career.eventIndex].venue].name}`;
@@ -97,9 +98,8 @@ export function homeScreen(career, ui) {
 
 export function athleteScreen(career) {
   const p = getPlayer(career), s = career.stats;
-  return shell(career, 'athlete', `<section><h2>Fähigkeiten verbessern</h2>${Object.entries(POOLS).map(([pool, name]) => `<h3>${name} <output>${n1(Math.floor(career.pools[pool] * 10) / 10)} Punkte</output></h3>${ATTRS.filter((a) => a.pool === pool).map((a) => {
-    const cost = pointCost(p.skills[a.key]);
-    return meter(a.name, p.skills[a.key], p.skills[a.key], `<button data-up="${a.key}" ${career.pools[pool] < cost ? 'disabled' : ''} aria-label="${a.name} verbessern, kostet ${cost}">+1 <small>(${cost})</small></button>`);
+  return shell(career, 'athlete', `<section><h2>Fähigkeiten verbessern</h2><p>Dein Entwicklungstempo: <b>${devLabel(devFactor(p.age, overall(p.skills)))}</b></p><p class="hint">Ein Punkt hebt eine Fähigkeit immer um 1, du kannst dich also frei spezialisieren. Je jünger du bist und je niedriger deine Gesamtstärke ist, desto schneller sammelst du Punkte.</p>${Object.entries(POOLS).map(([pool, name]) => `<h3>${name} <output>${n1(Math.floor(career.pools[pool] * 10) / 10)} Punkte</output></h3>${ATTRS.filter((a) => a.pool === pool).map((a) => {
+    return meter(a.name, p.skills[a.key], p.skills[a.key], `<button data-up="${a.key}" ${career.pools[pool] < 1 || p.skills[a.key] >= MAX_RATING ? 'disabled' : ''} aria-label="${a.name} um 1 verbessern">+1</button>`);
   }).join('')}`).join('')}</section>
   <section><h2>Bilanz</h2><dl><div><dt>Rennen</dt><dd>${s.races}</dd></div><div><dt>Siege</dt><dd>${s.wins}</dd></div><div><dt>Podeste</dt><dd>${s.podiums}</dd></div><div><dt>Bestes Ergebnis</dt><dd>${s.best ? `${s.best}.` : '–'}</dd></div><div><dt>WM-Medaillen</dt><dd>${s.medals.join(' / ')}</dd></div><div><dt>Kugeln</dt><dd>${s.globes}</dd></div></dl>
   ${career.history.map((h) => `<p>${h.season}: Weltcup-Rang ${h.rank} mit ${h.points} Punkten</p>`).join('')}</section>`);

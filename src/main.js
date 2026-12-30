@@ -1,5 +1,5 @@
 import { CLASSES, MIN_RATING, pointsLeft } from './core/attributes.js';
-import { applyRace, buildRace, createCareer, newSeason, standings, train, upgrade } from './core/season.js';
+import { applyRace, buildRace, createCareer, newSeason, playerStarts, standings, train, upgrade } from './core/season.js';
 import { AvatarPreview } from './render/preview.js';
 import { RaceView } from './ui/raceView.js';
 import { athleteScreen, createScreen, draftFor, homeScreen, menuScreen, moreScreen, resultScreen, splashScreen, tableScreen } from './ui/screens.js';
@@ -27,10 +27,14 @@ function render(keepScroll = true) {
 const go = (to) => { screen = to; render(false); };
 const commit = (scroll) => { if (career && !saveCareer(career)) console.warn('Spielstand konnte nicht gespeichert werden'); render(scroll); };
 
-function finishRace(race) {
+function finishRace(race, quiet = false) {
   view = null; busy = false;
   document.body.classList.remove('racing');
   result = applyRace(career, race);
+  if (quiet) {
+    result = null;
+    if (career.phase === 'event' && !playerStarts(career)) return simulate(true); // bis zum nächsten eigenen Start oder Training
+  }
   commit(false);
 }
 
@@ -38,19 +42,19 @@ function startRace() {
   const race = buildRace(career, true, Number(ui.leg));
   const leader = standings(career)[0];
   document.body.classList.add('racing');
-  view = new RaceView(app, race, { yellowId: leader.points.total ? leader.id : null, assist: ui.assist, onDone: finishRace });
+  view = new RaceView(app, race, { yellowId: leader.points.total ? leader.id : null, assist: ui.assist, onDone: (race) => finishRace(race) });
   window.__view = view; // für automatische Tests
 }
 
-function simulate() {
+function simulate(quiet = false) {
   if (busy) return;
   busy = true;
   const race = buildRace(career, false, Number(ui.leg));
-  app.innerHTML = '<div class="sim"><h2>Rennen läuft</h2><div class="load"><i></i></div></div>';
+  app.innerHTML = `<div class="sim"><h2>${quiet ? 'Weltcup läuft ohne dich' : 'Rennen läuft'}</h2><div class="load"><i></i></div></div>`;
   const bar = app.querySelector('i');
   const tick = () => {
     try {
-      if (race.fastForward(() => false, 40, 0.2)) return finishRace(race);
+      if (race.fastForward(() => false, 40, 0.2)) return finishRace(race, quiet);
     } catch (err) {
       console.error(err);
       busy = false;
@@ -76,7 +80,8 @@ const actions = {
   },
   train() { train(career, ui.plan, ui.focus); commit(false); },
   race: startRace,
-  simulate,
+  simulate: () => simulate(),
+  skip: () => simulate(true),
   continue() { result = null; ui.tab = 'home'; render(false); },
   'new-season'() { newSeason(career); commit(false); },
   export() { exportCareer(career); },

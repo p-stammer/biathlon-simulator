@@ -98,6 +98,9 @@ function smooth(arr, radius) {
   return out;
 }
 
+/** Hauptstrecke eines Ortes. Am Ende liegt immer eine gerade Zielgerade ins Stadion. */
+export const courseTrack = (venue, scale = 1) => new Track({ name: venue.name, segments: [...venue.segments, [45, 0, 0]], scale });
+
 export function penaltyTrack(length) {
   return new Track({ name: 'Strafrunde', kind: 'penalty', halfWidth: 2.6, segments: [[length * 0.2, 0, 0], [length * 0.3, 0, 180], [length * 0.2, 0, 0], [length * 0.3, 0, 180]] });
 }

@@ -1,5 +1,5 @@
 import { Rng, clamp } from './rng.js';
-import { ATTRS, CLASSES, POOLS, devFactor, overall, pointCost } from './attributes.js';
+import { ATTRS, CLASSES, POOLS, MAX_RATING, devFactor, overall } from './attributes.js';
 import { FORMATS, Race } from './race.js';
 import { VENUES } from '../data/venues.js';
 import { NATIONS, buildField, fullName, makeAthlete } from '../data/roster.js';
@@ -29,6 +29,7 @@ export const PLANS = {
 
 /** Verteilung der Trainingswirkung: Der Schwerpunkt wächst schnell, der Rest deutlich langsamer. */
 export const FOCUS = { balanced: 'Ausgewogen', ...POOLS };
+const PACE = 0.32; // Grundtempo der Entwicklung
 const SHARE = { focus: 0.85, side: 0.2, balanced: 0.42 };
 
 const POINTS = [90, 75, 65, 55, 50, 45, 41, 37, 34, 31];
@@ -38,7 +39,7 @@ export const worldCupPoints = (rank, format) => {
   if (format === 'mass' && rank > 21) return Math.max(0, 62 - 2 * rank);
   return rank <= 40 ? 41 - rank : 0;
 };
-const PURSUIT_FIELD = 60, MASS_FIELD = 30, MASS_BY_STANDING = 25, GRACE_EVENTS = 2;
+const IBU_LOAD = 10.5, PURSUIT_FIELD = 60, MASS_FIELD = 30, MASS_BY_STANDING = 25, GRACE_EVENTS = 2;
 export const SAVE_VERSION = 1;
 
 const emptyPoints = () => ({ total: 0, sprint: 0, individual: 0, pursuit: 0, mass: 0 });
@@ -76,10 +77,9 @@ export function trainingPreview(career, plan) {
   const p = getPlayer(career);
   const t = PLANS[plan][career.phase === 'offseason' ? 'month' : 'week'];
   const tired = p.fatigue > 65 ? 0.5 : 1;
-  const camp = career.phase === 'week' && !career.onTeam ? 1.3 : 1; // ohne Rennen mehr Zeit zum Trainieren
   const rec = 0.75 + 0.005 * p.skills.recovery;
   return {
-    points: t.points * devFactor(p.age) * tired * camp,
+    points: t.points * PACE * devFactor(p.age, overall(p.skills)) * tired,
     fatigue: t.fatigue < 0 ? t.fatigue * rec : t.fatigue / rec,
     halved: tired < 1,
   };
@@ -114,9 +114,8 @@ export function train(career, plan, focus) {
 export function upgrade(career, key) {
   const p = getPlayer(career);
   const pool = ATTRS.find((a) => a.key === key).pool;
-  const cost = pointCost(p.skills[key]);
-  if (career.pools[pool] < cost) return false;
-  career.pools[pool] -= cost;
+  if (career.pools[pool] < 1 || p.skills[key] >= MAX_RATING) return false;
+  career.pools[pool]--;
   p.skills[key]++;
   return true;
 }
@@ -248,7 +247,7 @@ export function applyRace(career, race) {
   const stats = career.stats;
   const summary = { format, venue: event.venue, champs: !!event.champs, rows: [], playerRank: null, points: 0 };
 
-  for (const a of career.athletes) if (!race.skiers.some((s) => s.athlete === a)) a.fatigue = clamp(a.fatigue - 9, 0, 100);
+  for (const a of career.athletes) if (!race.skiers.some((s) => s.athlete === a) && !(a.isPlayer && !career.onTeam)) a.fatigue = clamp(a.fatigue - 9, 0, 100);
   for (const s of race.skiers) {
     const load = 5 + race.def.laps * 2 + (s.work / (race.total / 6.2)) * 3 + s.crashes * 7;
     const nightly = 7 + 0.06 * s.athlete.skills.recovery;
@@ -303,13 +302,21 @@ function endEvent(career, player) {
   career.history.push({ season: seasonLabel(career), rank, points: player.points.total, globes, winner: fullName(table[0]), overall: Math.round(overall(player.skills)) });
 }
 
-/** Wer nicht im Weltcup startet, läuft im IBU-Cup und kann sich dort empfehlen. */
+/** Wer nicht im Weltcup startet, läuft am selben Wochenende im IBU-Cup, kann sich dort empfehlen und wird davon müde. */
 function ibuCup(career, player) {
-  const form = overall(player.skills) - player.fatigue * 0.06 + rngFor(career).gauss() * 6;
-  const rank = Math.round(clamp((78 - form) * 2.2, 1, 80));
-  player.perf.push(clamp(form + 3, 45, 90));
+  const rng = rngFor(career), ranks = [], before = player.fatigue;
+  let sum = 0;
+  const races = Math.min(3, currentEvent(career).races.length);
+  for (let i = 0; i < races; i++) {
+    const form = overall(player.skills) - player.fatigue * 0.06 + rng.gauss() * 6;
+    ranks.push(Math.round(clamp((78 - form) * 2.2, 1, 80)));
+    sum += form;
+    player.fatigue = clamp(player.fatigue + IBU_LOAD - 0.06 * player.skills.recovery, 0, 100);
+  }
+  player.perf.push(clamp(sum / races + 3, 45, 90)); // ein Urteil je Wochenende
   if (player.perf.length > 5) player.perf.shift();
-  pushNews(career, `IBU-Cup: Platz ${rank}.${rank <= 10 ? ' Das hat der Trainer gesehen.' : ''}`, rank <= 10 ? 'good' : 'info');
+  const best = Math.min(...ranks);
+  pushNews(career, `IBU-Cup: ${ranks.length > 1 ? `Plätze ${ranks.slice(0, -1).join(', ')} und ${ranks.at(-1)}` : `Platz ${ranks[0]}`}, Müdigkeit +${Math.round(player.fatigue - before)}.${best <= 10 ? ' Das hat der Trainer gesehen.' : ''}`, best <= 10 ? 'good' : 'info');
 }
 
 /** Saisonwechsel: alle werden ein Jahr älter, Rücktritte und Nachwuchs. */

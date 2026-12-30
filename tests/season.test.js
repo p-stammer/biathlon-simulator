@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CLASSES, pointsLeft } from '../src/core/attributes.js';
+import { CLASSES, devFactor, pointsLeft } from '../src/core/attributes.js';
 import { skills } from './helpers.js';
 import { applyRace, buildRace, getPlayer, train, trainingPreview, upgrade } from '../src/core/season.js';
 import { make } from './season-player.js';
@@ -41,4 +41,24 @@ test('Startpunkte: gleicher Grundwert, freie Punkte, Senken gibt zurück', () =>
   assert.equal(pointsLeft('talent', s), 15);
   s.prone = 35;
   assert.equal(pointsLeft('talent', s), 40);
+});
+
+test('Punkte kosten immer gleich viel, Alter und Stärke bestimmen das Tempo', () => {
+  const c = make(60);
+  c.pools.fitness = 30; getPlayer(c).skills.endurance = 75;
+  while (upgrade(c, 'endurance'));
+  assert.equal(getPlayer(c).skills.endurance, 99); // nie über 99
+  assert.equal(c.pools.fitness, 6);
+  assert.ok(devFactor(20, 65) > devFactor(27, 65) && devFactor(20, 65) > devFactor(20, 85));
+});
+
+test('IBU-Cup-Rennen machen müde', () => {
+  const c = make(40);
+  while (c.onTeam || c.phase !== 'event') { // bis zur Streichung
+    if (c.phase === 'event') { const r = buildRace(c, false); r.fastForward(() => false); applyRace(c, r); } else train(c, 'rest', 'fitness');
+  }
+  const before = getPlayer(c).fatigue;
+  while (c.phase === 'event') { const r = buildRace(c, false); r.fastForward(() => false); applyRace(c, r); }
+  assert.ok(getPlayer(c).fatigue > before + 8);
+  assert.match(c.news[0].text, /IBU-Cup.*Müdigkeit \+/);
 });

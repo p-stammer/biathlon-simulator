@@ -101,16 +101,15 @@ export class RangeGame {
     const u = Math.min(W, 520 * d) / 2 / 2.75, cx = W / 2, cy = H * 0.4;
     const { q, series: s, flash: f } = this;
     const disc = (x, y, r, fill) => { g.beginPath(); g.arc(x, y, r, 0, TAU); if (fill) { g.fillStyle = fill; g.fill(); } };
-    g.fillStyle = '#a9d3f5'; g.fillRect(0, 0, W, H);
-    for (let i = -1; i < 9; i++) {
-      const x = (i * W) / 7, top = H * (0.1 + 0.035 * (i & 1));
-      g.fillStyle = '#2a7059'; g.beginPath(); g.moveTo(x, cy); g.lineTo(x + W / 11, top); g.lineTo(x + W / 11, cy); g.fill();
-      g.fillStyle = '#1f5b4a'; g.beginPath(); g.moveTo(x + W / 11, cy); g.lineTo(x + W / 11, top); g.lineTo(x + W / 5.5, cy); g.fill();
-    }
-    g.fillStyle = '#eef5fd'; g.fillRect(0, cy - u * 1.7, W, H);
-    g.fillStyle = '#ffffff'; g.fillRect(0, cy - u * 1.55, W, u * 3.1);
-    g.fillStyle = '#10192b'; g.fillRect(0, cy - u * 1.58, W, 2 * d); g.fillRect(0, cy + u * 1.55, W, 2 * d);
-
+    g.clearRect(0, 0, W, H);
+    if (this.phase === 'setup') { this.#status(g, W, H, d, q); this.#strip(g, cx, d, false); return; }
+    // Scheibenkasten: weißes Stahlblech, die Nachbarscheiben ragen ins Bild
+    const plate = g.createLinearGradient(0, cy - u * 1.6, 0, cy + u * 1.6);
+    plate.addColorStop(0, '#ffffff'); plate.addColorStop(1, '#dfe7f2');
+    g.fillStyle = '#10192b55'; g.fillRect(0, cy - u * 1.48, W, u * 3.12);
+    g.fillStyle = plate; g.fillRect(0, cy - u * 1.55, W, u * 3.1);
+    g.fillStyle = '#10192b'; g.fillRect(0, cy - u * 1.58, W, 3 * d); g.fillRect(0, cy + u * 1.55, W, 3 * d);
+    for (const k of [-1, 1]) { const i = this.target + k; if (i >= 0 && i < 5) { disc(cx + k * u * 2.95, cy, u, s.hits[i] ? '#eef2f8' : '#10192b'); g.lineWidth = 2 * d; g.strokeStyle = '#10192b'; g.stroke(); } }
     const over = s.leaveAt != null && (!f || f.t > 0.7);
     const covered = f?.hit && f.t > 0.08;
     if (!over) {
@@ -127,9 +126,6 @@ export class RangeGame {
       disc(cx + f.x * u, cy + f.y * u, 6 * d, f.hit ? '#0a47c2' : '#d6173a');
       g.font = `700 ${26 * d}px "Barlow Semi Condensed",sans-serif`;
       g.fillText(f.hit ? 'Treffer' : 'Fehler', cx, cy + u * 2.05);
-    } else if (this.phase === 'setup') {
-      g.fillStyle = '#0a47c2'; g.font = `700 ${26 * d}px "Barlow Semi Condensed",sans-serif`;
-      g.fillText(this.standing ? 'Stehend: ganze Scheibe zählt' : 'Liegend: nur die Mitte zählt', cx, cy + u * 2.05);
     } else {
       const [px, py] = this.point(), x = cx + px * u, y = cy + py * u;
       g.strokeStyle = this.held >= 0 ? '#0a47c2' : '#0a47c299';
@@ -139,36 +135,41 @@ export class RangeGame {
       g.stroke(); disc(x, y, 4 * d, '#ffd60a');
     }
 
-    // Scheibenleiste
-    const top = (this.inset ?? 0) * d + 34 * d;
+    this.#strip(g, cx, d, over);
+    this.#status(g, W, H, d, q);
+  }
+
+  /** Fünf Scheiben, Wind und Nachlader am oberen Rand. */
+  #strip(g, cx, d, over) {
+    const s = this.series, top = (this.inset ?? 0) * d + 34 * d;
+    const disc = (x, y, r, fill) => { g.beginPath(); g.arc(x, y, r, 0, TAU); g.fillStyle = fill; g.fill(); };
+    g.fillStyle = '#ffffffe6'; g.beginPath(); g.roundRect(cx - 112 * d, top - 22 * d, 224 * d, (s.spares ? 92 : 72) * d, 12 * d); g.fill();
     for (let i = 0; i < 5; i++) {
-      const x = cx + (i - 2) * 38 * d;
+      const x = cx + (i - 2) * 38 * d, now = i === this.target && !over;
       disc(x, top, 13 * d, s.hits[i] ? '#ffffff' : '#10192b');
-      g.lineWidth = (i === this.target ? 4 : 2) * d; g.strokeStyle = i === this.target && !over ? '#0a47c2' : '#10192b'; g.stroke();
-      const tried = s.shots.length > i && !s.hits[i];
-      if (tried) {
+      g.lineWidth = (now ? 4 : 2) * d; g.strokeStyle = now ? '#0a47c2' : '#10192b'; g.stroke();
+      if (s.shots.length > i && !s.hits[i]) {
         g.strokeStyle = '#ff5470'; g.lineWidth = 3 * d; g.beginPath();
         g.moveTo(x - 5 * d, top - 5 * d); g.lineTo(x + 5 * d, top + 5 * d); g.moveTo(x + 5 * d, top - 5 * d); g.lineTo(x - 5 * d, top + 5 * d); g.stroke();
       }
     }
-    g.fillStyle = '#ffffffd9'; g.fillRect(cx - 145 * d, top + 20 * d, 290 * d, (s.spares ? 44 : 24) * d);
-    g.fillStyle = '#10192b'; g.font = `600 ${15 * d}px Barlow,sans-serif`;
+    g.textAlign = 'center'; g.fillStyle = '#10192b'; g.font = `600 ${15 * d}px Barlow,sans-serif`;
     const w = Math.round(Math.abs(this.wind) * 5);
-    g.fillText(w === 0 ? 'Kein Wind' : `Wind ${this.wind > 0 ? '→' : '←'} Stärke ${w} von 5`, cx, top + 36 * d);
-    if (s.spares) g.fillText(`Nachlader übrig: ${Math.max(0, s.spares - Math.max(0, s.shots.length - 5))}`, cx, top + 56 * d);
+    g.fillText(w === 0 ? 'Kein Wind' : `Wind ${this.wind > 0 ? '→' : '←'} Stärke ${w} von 5`, cx, top + 38 * d);
+    if (s.spares) g.fillText(`Nachlader übrig: ${Math.max(0, s.spares - Math.max(0, s.shots.length - 5))}`, cx, top + 58 * d);
+  }
 
-    // Atem und Puls
-    g.textAlign = 'left';
+  /** Atem und Puls. */
+  #status(g, W, H, d, q) {
     const left = 20 * d, by = H - 74 * d - (this.insetBottom ?? 0) * d, bw = W - 170 * d;
-    const calm = this.held > q.settle * 1.2 && this.held < q.win;
-    const air = this.held < 0 ? 1 : Math.max(0, 1 - this.held / (q.win + 1.2));
-    const label = this.lock > 0 ? (this.phase === 'setup' ? 'Anlegen' : 'Nachladen') : this.held < 0 ? 'Zielen: Finger auflegen' : calm ? 'Jetzt ruhig' : this.held < q.win ? 'Beruhigt sich' : 'Luft wird knapp';
-    g.fillStyle = '#10192b'; g.fillText(label, left, by - 10 * d);
+    const calm = this.held > q.settle * 1.2 && this.held < q.win, air = this.held < 0 ? 1 : Math.max(0, 1 - this.held / (q.win + 1.2));
+    const label = this.lock > 0 ? (this.phase === 'setup' ? (this.standing ? 'Stehend anlegen' : 'Liegend anlegen') : 'Nachladen') : this.held < 0 ? 'Zielen: Finger auflegen' : calm ? 'Jetzt ruhig' : this.held < q.win ? 'Beruhigt sich' : 'Luft wird knapp';
+    g.fillStyle = '#ffffffe6'; g.beginPath(); g.roundRect(left - 10 * d, by - 32 * d, bw + 20 * d, 86 * d, 12 * d); g.fill();
+    g.textAlign = 'left'; g.font = `600 ${15 * d}px Barlow,sans-serif`; g.fillStyle = '#10192b'; g.fillText(label, left, by - 10 * d);
     g.fillStyle = '#c3d0e4'; g.fillRect(left, by, bw, 16 * d);
-    g.fillStyle = this.held < 0 ? '#7f93b5' : calm ? '#0a47c2' : this.held < q.win ? '#5d8be6' : '#d6173a';
-    g.fillRect(left, by, bw * air, 16 * d);
-    disc(left + 8 * d, by + 38 * d, (5 + 3 * Math.exp(-this.beat * 5)) * d, '#d6173a');
-    g.fillStyle = '#10192b'; g.fillText(`Puls ${Math.round(this.skier.pulse)}`, left + 24 * d, by + 43 * d);
+    g.fillStyle = this.held < 0 ? '#7f93b5' : calm ? '#0a47c2' : this.held < q.win ? '#5d8be6' : '#d6173a'; g.fillRect(left, by, bw * air, 16 * d);
+    g.beginPath(); g.arc(left + 8 * d, by + 36 * d, (5 + 3 * Math.exp(-this.beat * 5)) * d, 0, TAU); g.fillStyle = '#d6173a'; g.fill();
+    g.fillStyle = '#10192b'; g.fillText(`Puls ${Math.round(this.skier.pulse)}`, left + 24 * d, by + 41 * d);
   }
 
   /** Nur für Tests: aktuelle Ruhe des Visiers. */

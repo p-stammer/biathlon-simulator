@@ -3,7 +3,7 @@ import { derive } from './attributes.js';
 import { BOX_LEN, BOX_WIDTH, draftFactor, stepSkier, updateEnergy } from './physics.js';
 import { makeBrain, think } from './ai.js';
 import { hitChance, shotTiming } from './shooting.js';
-import { Track, penaltyTrack } from './track.js';
+import { courseTrack, penaltyTrack } from './track.js';
 import { VENUES } from '../data/venues.js';
 
 const P = 'prone', S = 'standing';
@@ -42,8 +42,9 @@ export class Race {
     this.cfg = LENGTHS[length];
     this.diff = DIFFICULTY[difficulty];
     this.playerId = playerId;
+    this.venueKey = venue;
     this.venue = VENUES[venue];
-    this.track = new Track({ name: this.venue.name, segments: this.venue.segments, scale: this.cfg.scale });
+    this.track = courseTrack(this.venue, this.cfg.scale);
     this.penalty = penaltyTrack(this.cfg.penalty);
     this.total = this.def.laps * this.track.length;
     this.massed = !!this.def.massed;

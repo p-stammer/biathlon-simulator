@@ -32,6 +32,6 @@ export function looksOf(a) {
     headwear: own.headwear ?? pick(['muetze', 'stirnband', 'kappe'], 3),
     lens: own.lens ? LENS[own.lens] : pick(Object.values(LENS), 6),
     skis: SKIS[own.skis] ?? pick(Object.values(SKIS), 7), poles: pick(['#333c4d', '#d6173a', '#eef2f8', '#0a47c2'], 8),
-    tall: a.height / 180, broad: Math.sqrt(a.weight / (a.height / 100) ** 2 / 22.5),
+    tall: a.height / 181, broad: Math.sqrt(a.weight / (a.height / 100) ** 2 / 22.5),
   };
 }

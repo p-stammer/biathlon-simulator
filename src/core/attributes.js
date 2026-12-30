@@ -31,19 +31,18 @@ export function overall(skills) {
   return ATTRS.reduce((sum, a) => sum + a.weight * skills[a.key], 0);
 }
 
-/** Entwicklungsfaktor nach Alter: jung lernt schnell, ab Mitte 30 kaum noch. */
-export function devFactor(age) {
-  return clamp(1.6 - (age - 20) * 0.12, 0.25, 1.6);
-}
+export const MAX_RATING = 99;
 
-/** Kosten, um eine Fähigkeit um einen Punkt zu erhöhen. */
-export function pointCost(value) {
-  if (value >= 99) return Infinity;
-  if (value >= 90) return 5;
-  if (value >= 80) return 3;
-  if (value >= 70) return 2;
-  return 1;
+/**
+ * Entwicklungstempo: Junge und noch schwächere Athleten sammeln schneller Punkte.
+ * Jeder Punkt hebt eine Fähigkeit des Bereichs um genau 1, egal wie hoch sie schon ist.
+ */
+export function devFactor(age, strength) {
+  const youth = clamp(1.5 - (age - 20) * 0.085, 0.3, 1.5);
+  const room = clamp((97 - strength) / 22, 0.1, 1.5);
+  return youth * room;
 }
+export const devLabel = (f) => (f > 1.5 ? 'sehr schnell' : f > 0.9 ? 'schnell' : f > 0.5 ? 'mittel' : f > 0.25 ? 'langsam' : 'sehr langsam');
 
 /**
  * Übersetzt Fähigkeiten und Körperbau in physikalische Größen.
