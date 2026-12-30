@@ -59,7 +59,7 @@ export function derive(athlete, { fatigue = 0, wax = 0, cpFactor = 1 } = {}) {
   return {
     mass: m + 6, // Ski, Stöcke und Gewehr
     cp: cp * technique,
-    maxRatio: 1.5 + 0.0045 * (k.sprint - 50) + 0.004 * (75 - m) * 0.5,
+    maxRatio: 1.85 + 0.0055 * (k.sprint - 50) + 0.004 * (75 - m) * 0.5,
     maxForce: 185 * rel ** 0.6 * (1 + 0.004 * (k.sprint - 70)),
     tank: (9500 + 60 * (k.sprint - 50) + 30 * (k.endurance - 50)) * ref * rel ** 0.6 * (1 - 0.0015 * fatigue),
     recover: 0.5 + 0.0035 * k.recovery,

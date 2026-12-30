@@ -6,7 +6,7 @@ import { clamp, lerp } from '../core/rng.js';
 import { NATIONS, fullName } from '../data/roster.js';
 import { outline, slopeColor } from './courseMap.js';
 
-const BRAKE = 0.12, TUCK = 0.27; // Zonen des Temporeglers von unten
+const BRAKE = 0.12, TUCK = 0.27, EVEN = 0.56, HARD = 0.8; // Zonen des Temporeglers von unten; bei EVEN bleibt die Energie gleich
 const HTML = `
 <canvas class="scene"></canvas>
 <div class="hud">
@@ -35,7 +35,7 @@ export class RaceView {
     this.scene = new RaceScene(root.querySelector('.scene'));
     this.scene.setRace(race, (sk) => (sk.athlete.id === yellowId && !race.teams ? '#ffd60a' : '#ffffff'));
     this.map = root.querySelector('.map').getContext('2d');
-    this.tempo = 0.5; this.steer = 0; this.keys = new Set(); this.pushHeld = false;
+    this.tempo = EVEN; this.steer = 0; this.keys = new Set(); this.pushHeld = false;
     this.toastUntil = 0; this.paused = false; this.dead = false; this.finishedAt = null;
     this.off = [];
     this.#bind();
@@ -142,7 +142,7 @@ export class RaceView {
     const t = this.tempo;
     c.brake = t < BRAKE ? 0.4 + 0.6 * (1 - t / BRAKE) : 0;
     c.tuck = t >= BRAKE && t < TUCK;
-    c.ratio = t < TUCK ? 0 : lerp(0.55, me.phys.maxRatio, (t - TUCK) / (1 - TUCK));
+    c.ratio = t < TUCK ? 0 : t < EVEN ? lerp(0.5, 1, (t - TUCK) / (EVEN - TUCK)) : t < HARD ? lerp(1, 1.4, (t - EVEN) / (HARD - EVEN)) : lerp(1.4, me.phys.maxRatio, Math.min(1, (t - HARD) / (0.95 - HARD)));
     let s = this.steer + (k.has('ArrowRight') ? 1 : 0) - (k.has('ArrowLeft') ? 1 : 0);
     if (this.assist) { // Lenkhilfe hält einen Teil der Fliehkraft
       const curve = me.track.curveAt(me.dist);
@@ -173,7 +173,7 @@ export class RaceView {
         if (!e.misses) this.#toast('Fehlerfrei!', 'good');
         else if (race.def.timePenalty) this.#toast(`${e.misses * race.cfg.timePenalty} Strafsekunden`, 'bad');
         else this.#toast(e.misses === 1 ? '1 Strafrunde' : `${e.misses} Strafrunden`, 'bad');
-        this.tempo = Math.max(this.tempo, 0.5);
+        this.tempo = EVEN;
       }
       if (e.type === 'finish') { this.#toast('Im Ziel!', 'good'); if (!race.teams) this.board = { finish: true, until: race.time + 9 }; }
     }
@@ -242,10 +242,8 @@ export class RaceView {
     if (h.push.hidden === !!canPush && !this.pushHeld) h.push.hidden = !canPush;
     h.push.classList.toggle('on', me.pushing);
     h.tempo.querySelector('i').style.bottom = `calc(${this.tempo * 100}% - ${this.tempo * 30}px)`;
-    set(h.zone, this.tempo < BRAKE ? 'Bremse' : this.tempo < TUCK ? 'Hocke' : this.tempo < 0.52 ? 'Locker' : this.tempo < 0.8 ? 'Hart' : 'Sprint');
+    set(h.zone, this.tempo < BRAKE ? 'Bremse' : this.tempo < TUCK ? 'Hocke' : this.tempo < 0.5 ? 'Locker' : this.tempo < 0.62 ? 'Renntempo' : this.tempo < HARD ? 'Hart' : 'Sprint');
     h.steer.classList.toggle('known', race.time - me.startTime > 9);
-    const base = TUCK + ((1 - 0.55) / (me.phys.maxRatio - 0.55)) * (1 - TUCK);
-    h.tempo.querySelector('.base').style.bottom = `${base * 100}%`;
     h.tempo.setAttribute('aria-valuenow', Math.round(this.tempo * 100));
     h.steer.querySelector('i').style.transform = `translateX(${this.steer * 38}px)`;
     if (this.race.time > this.toastUntil) h.toast.classList.remove('on');

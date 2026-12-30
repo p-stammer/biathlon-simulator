@@ -2,10 +2,11 @@ import { clamp } from './rng.js';
 
 export const G = 9.81;
 const RHO = 1.2;
-export const BOX_LEN = 1.8; // Athlet samt Ski
-export const BOX_WIDTH = 0.75;
+export const BOX_LEN = 1.5; // knapper als Athlet samt Ski, damit es im Feld weniger klemmt
+export const BOX_WIDTH = 0.5;
 const TUCK_CDA = 0.45; // Anteil der Luftwiderstandsfläche in der Hocke
 const DRAFT_RANGE = 11;
+const BLOWN = 0.5; // Leistung, die nach dem Einbruch noch bleibt
 
 /** Vortrieb lässt nach, je näher man an die Grenze kommt, bei der Schieben nichts mehr bringt. */
 const pushEfficiency = (v) => clamp((13.5 - v) / 4.5, 0, 1);
@@ -48,9 +49,8 @@ export function ratioFor(p, v, grade, draft = 0, a = 0) {
 /** Verfügbare Spitzenleistung; ein leerer Speicher begrenzt sie. */
 export function availableRatio(sk) {
   const p = sk.phys;
-  if (sk.blown) return 0.78;
-  const low = clamp(sk.energy / 14, 0, 1);
-  return 0.95 + (p.maxRatio - 0.95) * low;
+  if (sk.blown) return BLOWN;
+  return 1.2 + (p.maxRatio - 1.2) * clamp(sk.energy / 8, 0, 1); // bleibt über 1: Wer nicht rausnimmt, bricht ein
 }
 
 /**
@@ -105,12 +105,12 @@ export function stepSkier(sk, ctl, track, draft, dt) {
 export function updateEnergy(sk, ratio, dt) {
   const p = sk.phys;
   const delta = ((1 - ratio) * p.cp) / p.tank * 100 * dt;
-  if (delta < 0) sk.energy += delta;
-  else sk.energy += delta * p.recover * (1.15 - 0.6 * (sk.energy / sk.cap));
+  if (delta < 0) sk.energy += delta * (1 + 0.8 * Math.max(0, ratio - 1.2)); // voller Sprint kostet überproportional
+  else sk.energy += delta * (sk.blown ? 0.55 : 1) * p.recover * (1.15 - 0.6 * (sk.energy / sk.cap));
   sk.cap = Math.max(35, sk.cap - p.wear * sk.wearRate * ratio * ratio * ratio * dt);
   sk.energy = clamp(sk.energy, 0, sk.cap);
-  if (sk.energy <= 0.5) sk.blown = true;
-  else if (sk.energy > 10) sk.blown = false;
+  if (sk.energy <= 0.5) { if (!sk.blown) sk.cap = Math.max(35, sk.cap - 6); sk.blown = true; }
+  else if (sk.energy > 20) sk.blown = false;
   const hrTarget = 95 + 92 * clamp(ratio * 0.92, 0, 1.08);
   const tau = hrTarget > sk.pulse ? 14 : 44 - 0.25 * sk.athlete.skills.recovery;
   sk.pulse += ((hrTarget - sk.pulse) / tau) * dt;

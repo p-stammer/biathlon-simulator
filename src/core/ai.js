@@ -27,7 +27,7 @@ export function think(sk, view, race, dt) {
 
   // 1. Solo-Tempo: am Berg investieren, bergab erholen, Energieplan einhalten
   const err = sk.energy / 100 - energyPlan(view.progress) * (sk.cap / 100);
-  let solo = 1.0 + b.pace + clamp(grade, -0.02, 0.1) * 2.6 + clamp(err, -0.35, 0.35) * (1.1 + 8 * Math.max(0, view.progress - 0.8));
+  let solo = 1.1 + b.pace + clamp(grade, -0.02, 0.1) * 2.6 + clamp(err, -0.35, 0.35) * (1.1 + 8 * Math.max(0, view.progress - 0.8));
   if (view.toRange < 90) solo *= 0.9; // Puls vor dem Schießstand senken
   if (track.kind === 'penalty') solo = 1.02;
 

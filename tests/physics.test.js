@@ -130,3 +130,28 @@ test('Stürze passieren nur am Streckenrand, nie mitten auf der Strecke', () => 
   }
   assert.ok(falls > 0);
 });
+
+test('Tempo: Dauersprint lohnt sich in keiner Renndauer, kurze Rennen leeren den Speicher schneller', () => {
+  const run = (length, ratio) => {
+    const r = new Race({ format: 'individual', venue: 'oslo', length, rng: rng(3), playerId: 'player', entries: [{ athlete: athlete({ id: 'player', isPlayer: true }) }] });
+    const me = r.skiers[0];
+    let ski = 0, empty = null;
+    while (!r.finished && r.time < 3000) {
+      if (me.series) me.series.manual = false;
+      if (me.state === 'ski') { ski += 0.05; if (me.blown) empty ??= ski; }
+      const s = (-me.d * 1.4 + Math.sign(me.track.curveAt(me.dist)) * Math.min(me.demand, 1) * 1.5) / me.phys.steer;
+      let brake = 0;
+      for (let x = 0; x < 30; x += 4) { const l = cornerLimit(me.track, me.dist + x, me.phys.grip) * 0.9; if (me.v > Math.sqrt(l * l + 4.8 * x)) brake = 0.6; }
+      r.playerCtl = { ratio, brake, tuck: !brake && me.v > 9.8, steer: Math.max(-1, Math.min(1, s)), push: false };
+      r.step(0.05);
+    }
+    return { ski, empty };
+  };
+  const empty = ['short', 'medium', 'long'].map((length) => {
+    const sprint = run(length, 9), hard = run(length, 1.3), easy = run(length, 0.65);
+    assert.ok(sprint.ski > hard.ski * 1.08, `${length}: ${sprint.ski} gegen ${hard.ski}`);
+    assert.ok(easy.ski > hard.ski * 1.2);
+    return sprint.empty;
+  });
+  assert.ok(empty[0] < empty[1] && empty[1] < empty[2], empty.join());
+});

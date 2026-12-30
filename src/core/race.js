@@ -15,11 +15,11 @@ export const FORMATS = {
   relay: { name: 'Staffel', laps: 3, shoots: [P, S], start: 'grid', massed: true, legs: 4, spares: 3 },
 };
 
-/** Renndauer: Rundenlänge, Strafrunde, Startabstand und Strafzeit wachsen gemeinsam. */
+/** Renndauer: Rundenlänge, Strafrunde, Startabstand, Strafzeit und Energiespeicher (tank) wachsen gemeinsam. */
 export const LENGTHS = {
-  short: { name: 'Kurz', scale: 0.05, penalty: 52, interval: 5, timePenalty: 8 },
-  medium: { name: 'Mittel', scale: 0.6, penalty: 60, interval: 7, timePenalty: 10 },
-  long: { name: 'Lang', scale: 1.2, penalty: 84, interval: 11, timePenalty: 18 },
+  short: { name: 'Kurz', scale: 0.05, tank: 0.25, penalty: 52, interval: 5, timePenalty: 8 },
+  medium: { name: 'Mittel', scale: 0.6, tank: 0.55, penalty: 60, interval: 7, timePenalty: 10 },
+  long: { name: 'Lang', scale: 1.2, tank: 0.9, penalty: 84, interval: 11, timePenalty: 18 },
 };
 export const DIFFICULTY = {
   easy: { name: 'Leicht', cp: 0.95, shoot: -0.05 },
@@ -89,6 +89,7 @@ export class Race {
     const a = entry.athlete;
     const isPlayer = a.id === this.playerId;
     const phys = derive(a, { fatigue: entry.fatigue, wax: entry.wax, cpFactor: a.id === this.playerId || a.isPlayer ? 1 : this.diff.cp });
+    phys.tank *= this.cfg.tank; // kurze Rennen: Energie leert und füllt sich schneller
     const sk = {
       athlete: a, isPlayer, bib, startTime, team, leg, phys,
       state: 'waiting', track: this.track, dist, d, v: 0, vd: 0, slot: { dist, d },
