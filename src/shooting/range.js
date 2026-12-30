@@ -5,7 +5,10 @@ import { clamp } from '../core/rng.js';
  * Interaktiver Schießstand: Ein Daumen zielt und hält die Luft an, der andere drückt den Abzug.
  * Schnittstelle: new RangeGame({ canvas, trigger, race, skier, onShot }), update(dt), destroy()
  */
-const TAU = Math.PI * 2, CALIBER = 0.04; // auch ein Randtreffer zählt
+const TAU = Math.PI * 2, CALIBER = 0.03; // auch ein Randtreffer zählt
+const SIZE = 0.8; // Scheibe auf dem Bildschirm: kleiner = schwerer, das Schwanken bleibt gleich groß
+const PITCH = 2.95, SHOW = 0.32; // Abstand der Scheiben, Anzeige des Treffers in Sekunden
+const ease = (x) => x * x * x * (x * (6 * x - 15) + 10);
 const gauss = () => Math.sqrt(-2 * Math.log(1 - Math.random())) * Math.cos(TAU * Math.random());
 
 export class RangeGame {
@@ -14,10 +17,12 @@ export class RangeGame {
     this.series = skier.series;
     this.standing = this.series.position === 'standing';
     this.q = this.#profile();
-    this.t = Math.random() * 20; this.beat = 0; this.held = -1;
+    this.t = Math.random() * 20; this.beat = 0; this.held = -1; this.calm = this.calmTo = 1; this.air = this.airTo = 1; this.breath = Math.random() * TAU; this.kick = 0;
+    this.wind = this.series.wind; this.shift = windShift(this.wind, this.series.position) / SIZE; // Der Wind gilt für die ganze Serie
+    this.view = 0;
     this.lock = this.q.setup; this.phase = 'setup';
     this.flash = null; this.pid = null; this.log = [];
-    this.#next();
+    this.target = 0; this.view = 0; this.#aside();
     this.off = [];
     const on = (el, ev, fn) => { el.addEventListener(ev, fn, { passive: false }); this.off.push(() => el.removeEventListener(ev, fn)); };
     on(canvas, 'pointerdown', (e) => {
@@ -29,11 +34,9 @@ export class RangeGame {
     });
     on(canvas, 'pointermove', (e) => {
       if (e.pointerId !== this.pid) return;
-      const k = 2.5 / (Math.min(canvas.clientWidth, 520) / 2);
-      if (!this.flash) {
-        this.ax = clamp(this.ax + (e.clientX - this.px) * k, -3, 3);
-        this.ay = clamp(this.ay + (e.clientY - this.py) * k, -3, 3);
-      }
+      const k = 2.5 / SIZE / (Math.min(canvas.clientWidth, 520) / 2);
+      this.ax = clamp(this.ax + (e.clientX - this.px) * k, -3.6, 3.6);
+      this.ay = clamp(this.ay + (e.clientY - this.py) * k, -3.6, 3.6);
       this.px = e.clientX; this.py = e.clientY;
     });
     const release = (e) => { if (e.pointerId === this.pid) { this.pid = null; this.held = -1; } };
@@ -43,22 +46,27 @@ export class RangeGame {
   }
 
   #profile() {
-    return aimProfile(this.skier.athlete, this.series.position, { pulse: this.skier.pulse, pressure: this.series.pressure });
+    const q = aimProfile(this.skier.athlete, this.series.position, { pulse: this.skier.pulse, pressure: this.series.pressure });
+    q.amp /= SIZE; q.breath /= SIZE;
+    return q;
   }
 
-  /** Neue Scheibe: Das Visier startet neben dem Schwarzen. */
-  #next() {
-    const n = this.series.shots.length;
-    this.target = n < 5 ? n : this.series.hits.indexOf(false);
+  /** Das Visier kommt neben dem Schwarzen an. */
+  #aside() {
     const a = Math.random() * TAU;
-    this.ax = Math.cos(a) * 1.9; this.ay = Math.sin(a) * 1.5;
-    this.wind = clamp(this.series.wind + gauss() * 0.16, -1, 1); // Böen: jeder Schuss etwas anders
-    this.shift = windShift(this.wind, this.series.position);
+    this.ax = Math.cos(a) * 2.1; this.ay = Math.sin(a) * 1.7;
   }
 
+  /** Nach dem Schuss: Der Lauf schwenkt zur nächsten offenen Scheibe, so schnell wie das Schießtempo des Athleten. */
+  #swing() {
+    const n = this.series.shots.length, to = n < 5 ? n : this.series.hits.indexOf(false), a = Math.random() * TAU;
+    this.move = { from: this.view, to, x: this.ax, y: this.ay, dx: Math.cos(a) * 1.5, dy: Math.sin(a) * 1.3, done: 0, time: this.lock - SHOW };
+  }
+
+  /** Visier relativ zur Scheibe `target`. */
   point() {
-    const s = sway(this.q, this.t, this.held, this.beat);
-    return [this.ax + s[0], this.ay + s[1]];
+    const s = sway(this.q, this.t, this.calm, this.air, this.breath, this.beat);
+    return [this.ax + s[0], this.ay + s[1] - this.kick];
   }
 
   fire() {
@@ -67,11 +75,13 @@ export class RangeGame {
     const y = py + gauss() * 0.05 * this.q.amp;
     const ix = px + this.shift + gauss() * 0.05 * this.q.amp; // Der Wind trägt den Schuss
     const hit = Math.hypot(ix, y) <= this.q.zone + CALIBER;
-    this.flash = { x: ix, y, hit, t: 0 };
+    this.flash = { x: ix, y, hit, t: 0, target: this.target };
     this.race.fire(this.skier, this.target, hit);
+    this.recoil = 0;
     this.lock = this.q.load + (this.series.shots.length >= 5 ? 2.5 : 0); // Nachlader von Hand einlegen
     this.phase = 'load';
     this.held = -1;
+    if (this.series.leaveAt == null) this.#swing();
     this.onShot(hit);
   }
 
@@ -80,12 +90,27 @@ export class RangeGame {
     this.beat = (this.beat + (dt * this.skier.pulse) / 60) % 1;
     this.q = this.#profile();
     if (this.held >= 0) this.held += dt;
-    if (this.flash) this.flash.t += dt;
+    // Alles, was das Visier bewegt, läuft weich nach, nichts springt
+    this.breath += dt * this.q.rate;
+    const soft = 1 - Math.exp(-dt * 12);
+    this.calmTo += (steadiness(this.q, this.held) - this.calmTo) * soft; this.calm += (this.calmTo - this.calm) * soft;
+    this.airTo += ((this.held < 0 ? 1 : 0) - this.airTo) * soft; this.air += (this.airTo - this.air) * soft;
+    if (this.recoil != null) { this.recoil += dt; const x = this.recoil / 0.09; this.kick = 0.25 * x * x * Math.exp(2 - x); if (x > 14) { this.recoil = null; this.kick = 0; } }
+    if (this.flash) { this.flash.t += dt; if (this.flash.t > SHOW + 0.25 && this.series.leaveAt == null) this.flash = null; }
+    const m = this.move;
+    if (m && this.lock - dt <= m.time) {
+      const was = ease(m.done);
+      m.done = clamp(1 - (this.lock - dt) / m.time, 0, 1);
+      const now = ease(m.done), d = now - was;
+      this.view = m.from + (m.to - m.from) * now; this.target = m.to;
+      this.ax = clamp(this.ax + (m.dx - m.x) * d, -3.6, 3.6); this.ay = clamp(this.ay + (m.dy - m.y) * d, -3.6, 3.6);
+      if (m.done >= 1) this.move = null;
+    }
+    this.series.view = this.view; // Die Kamera schwenkt mit
     if (this.lock > 0) {
       this.lock -= dt;
       if (this.lock <= 0 && this.series.leaveAt == null) {
-        if (this.phase === 'load') this.#next();
-        this.flash = null; this.phase = 'aim';
+        this.phase = 'aim';
         if (this.pid !== null) this.held = 0;
       }
     }
@@ -98,35 +123,37 @@ export class RangeGame {
     const W = Math.round(c.clientWidth * d), H = Math.round(c.clientHeight * d);
     if (c.width !== W || c.height !== H) { c.width = W; c.height = H; }
     const g = c.getContext('2d');
-    const u = Math.min(W, 520 * d) / 2 / 2.75, cx = W / 2, cy = H * 0.4;
+    const u = SIZE * Math.min(W, 520 * d) / 2 / 2.75, cx = W / 2, cy = H * 0.4;
     const { q, series: s, flash: f } = this;
     const disc = (x, y, r, fill) => { g.beginPath(); g.arc(x, y, r, 0, TAU); if (fill) { g.fillStyle = fill; g.fill(); } };
     g.clearRect(0, 0, W, H);
     if (this.phase === 'setup') { this.#status(g, W, H, d, q); this.#strip(g, cx, d, false); return; }
     // Scheibenkasten: weißes Stahlblech, die Nachbarscheiben ragen ins Bild
-    const plate = g.createLinearGradient(0, cy - u * 1.6, 0, cy + u * 1.6);
+    const plate = g.createLinearGradient(0, cy - u * 1.85 * 1.03, 0, cy + u * 1.85 * 1.03);
     plate.addColorStop(0, '#ffffff'); plate.addColorStop(1, '#dfe7f2');
-    g.fillStyle = '#10192b55'; g.fillRect(0, cy - u * 1.48, W, u * 3.12);
-    g.fillStyle = plate; g.fillRect(0, cy - u * 1.55, W, u * 3.1);
-    g.fillStyle = '#10192b'; g.fillRect(0, cy - u * 1.58, W, 3 * d); g.fillRect(0, cy + u * 1.55, W, 3 * d);
-    for (const k of [-1, 1]) { const i = this.target + k; if (i >= 0 && i < 5) { disc(cx + k * u * 2.95, cy, u, s.hits[i] ? '#eef2f8' : '#10192b'); g.lineWidth = 2 * d; g.strokeStyle = '#10192b'; g.stroke(); } }
-    const over = s.leaveAt != null && (!f || f.t > 0.7);
-    const covered = f?.hit && f.t > 0.08;
-    if (!over) {
-      disc(cx, cy, u, covered ? '#ffffff' : '#10192b');
-      if (covered) { g.lineWidth = 3 * d; g.strokeStyle = '#10192b'; g.stroke(); }
-      if (!this.standing && !covered) { g.lineWidth = 1.5 * d; g.strokeStyle = '#7f93b5'; disc(cx, cy, u * q.zone); g.stroke(); } // liegend zählt nur die Mitte
+    g.fillStyle = '#10192b55'; g.fillRect(0, cy - u * 1.85 * 0.95, W, u * 1.85 * 2.01);
+    g.fillStyle = plate; g.fillRect(0, cy - u * 1.85, W, u * 1.85 * 2);
+    g.fillStyle = '#10192b'; g.fillRect(0, cy - u * 1.85 * 1.02, W, 3 * d); g.fillRect(0, cy + u * 1.85, W, 3 * d);
+    for (let i = 0; i < 5; i++) {
+      const x = cx + (i - this.view) * PITCH * u, hit = s.hits[i] && !(f?.target === i && f.t < 0.08);
+      if (x < -u * 1.2 || x > W + u * 1.2) continue;
+      disc(x, cy, u, hit ? '#ffffff' : '#10192b');
+      if (hit) { g.lineWidth = 3 * d; g.strokeStyle = '#10192b'; g.stroke(); }
+      else if (!this.standing) { g.lineWidth = 1.5 * d; g.strokeStyle = '#7f93b5'; disc(x, cy, u * q.zone); g.stroke(); } // liegend zählt nur die Mitte
     }
+    const over = s.leaveAt != null && (!f || f.t > 0.7);
     g.textAlign = 'center';
     if (over) {
       const n = s.hits.filter(Boolean).length;
       g.fillStyle = '#10192b'; g.font = `700 ${40 * d}px "Barlow Semi Condensed",sans-serif`;
       g.fillText(n === 5 ? 'Alles getroffen!' : `${n} von 5`, cx, cy + 14 * d);
-    } else if (f) {
-      disc(cx + f.x * u, cy + f.y * u, 6 * d, f.hit ? '#0a47c2' : '#d6173a');
-      g.font = `700 ${26 * d}px "Barlow Semi Condensed",sans-serif`;
-      g.fillText(f.hit ? 'Treffer' : 'Fehler', cx, cy + u * 2.05);
     } else {
+      if (f) {
+        disc(cx + ((f.target - this.view) * PITCH + f.x) * u, cy + f.y * u, 6 * d, f.hit ? '#0a47c2' : '#d6173a');
+        g.fillStyle = f.hit ? '#0a47c2' : '#d6173a'; g.font = `700 ${26 * d}px "Barlow Semi Condensed",sans-serif`;
+        g.fillText(f.hit ? 'Treffer' : 'Fehler', cx, cy + u * 2.45);
+      }
+      // Während des Schwenks bewegt sich die Reihe unter dem Visier
       const [px, py] = this.point(), x = cx + px * u, y = cy + py * u;
       g.strokeStyle = this.held >= 0 ? '#0a47c2' : '#0a47c299';
       g.lineWidth = 5 * d; disc(x, y, u * 1.28); g.stroke();

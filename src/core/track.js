@@ -7,8 +7,9 @@ const STEP = 2; // Meter zwischen zwei Stützpunkten
  * Physik (Steigung, Krümmung) und Geometrie (x, y, z) liegen in gleich weit entfernten Stützpunkten.
  */
 export class Track {
-  constructor({ name, segments, scale = 1, halfWidth = 3.4, kind = 'main', flat = 0 }) {
+  constructor({ name, segments, scale = 1, halfWidth = 3.4, kind = 'main', flat = 0, soft = 5, plunge = 1.2 }) {
     this.name = name;
+    this.plunge = plunge;
     this.kind = kind;
     this.halfWidth = halfWidth;
     const segs = segments.map(([len, grade, turn = 0]) => ({ len: len * scale, grade: grade / 100, turn: (turn * Math.PI) / 180 }));
@@ -25,7 +26,7 @@ export class Track {
       grade[j] = segs[i].grade;
       curve[j] = segs[i].turn / segs[i].len;
     }
-    grade = smooth(grade, 5);
+    grade = smooth(grade, soft);
     curve = smooth(curve, 3);
     // Runde muss auf gleicher Höhe enden; das Stadion (flat Meter vor und nach der Linie) bleibt eben
     const level = (j) => { const s = j * this.step; return s < flat || s > this.length - flat; };
@@ -137,11 +138,11 @@ export function courseTrack(venue, scale = 1) {
     const all = [...venue.segments, [45, 0, 0]], last = all.length - 1, tight = scale < 0.3;
     // Kurze Runden sparen an Geraden und Anstiegen, nicht an den Kurvenradien und am Stadion
     const segs = all.map(([len, grade, turn], i) => {
-      const min = i === 0 ? (tight ? 58 : 72) : i === last ? (tight ? 36 : 52) : Math.max(6, Math.abs(turn) * 0.34);
-      return { len: Math.max(len * scale, min), min, grade, turn: (turn * Math.PI) / 180 };
+      const min = i === 0 ? (tight ? 77 : 80) : i === last ? (tight ? 38 : 52) : Math.max(6, Math.abs(turn) * 0.34, tight ? (grade <= -8 ? 26 : grade >= 8 ? 14 : 0) : 0);
+      return { len: Math.max(len * scale, min), min, grade: grade * (tight ? 1.25 : 1.15), turn: (turn * Math.PI) / 180 };
     });
     closeLoop(segs);
-    courses.set(key, new Track({ name: venue.name, segments: segs.map((s) => [s.len, s.grade, (s.turn * 180) / Math.PI]), flat: tight ? 34 : 50 }));
+    courses.set(key, new Track({ name: venue.name, segments: segs.map((s) => [s.len, s.grade, (s.turn * 180) / Math.PI]), flat: tight ? 34 : 50, soft: tight ? 3 : 5, plunge: tight ? 1.7 : 1.25 }));
   }
   return courses.get(key);
 }
@@ -186,12 +187,12 @@ function closeLoop(segs) {
  */
 export function standLayout(track, penalty) {
   const straight = (dir) => { let s = 0; while (s < 200 && Math.abs(track.curveAt(dir * s)) < 1 / 400) s++; return s; };
-  const ahead = straight(1), back = straight(-1), hw = track.halfWidth, gap = 1.6, first = 7;
-  const lanes = Math.max(12, Math.min(30, Math.floor((ahead - 22 - first) / gap)));
+  const ahead = straight(1), back = straight(-1), hw = track.halfWidth, gap = 1.5, first = 7;
+  const lanes = 30;
   const lastS = first + lanes * gap, mat = -(hw + 7.5), aisle = mat + 3;
   return {
     ahead, back, lanes, gap, first, lastS, laneS: (i) => first + (i + 0.5) * gap, mat, aisle, targets: mat - 36,
-    fork: Math.min(24, back - 4), start: 32, exit: lastS + 17,
+    fork: Math.min(31, back - 3), gore: -(hw + 2.5), start: 32, exit: lastS + 17,
     loop: { s: lastS + 7, d: aisle - 1.2, straight: penalty.straight, r: penalty.radius },
   };
 }

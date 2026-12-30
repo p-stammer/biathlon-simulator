@@ -13,13 +13,18 @@ export function hitChance(athlete, position, { pulse = 150, pressure = 0, wind =
   return clamp(p, 0.2, 0.985);
 }
 
+/** Schießtempo wirkt auf alle Handgriffe: 99 ist blitzschnell, Anfänger brauchen ein Mehrfaches. */
+const slow = (speed) => (99 - speed) / 99;
+const setupTime = (speed) => 1.4 + 6 * slow(speed) ** 1.2; // Ankunft auf der Matte bis zum ersten Zielen
+const loadTime = (speed) => 0.5 + 3.2 * slow(speed) ** 1.25; // Nachladen und Schwenk zur nächsten Scheibe
+
 /** Zeitplan einer KI-Serie: Anlegen, Schüsse, Aufstehen. */
 export function shotTiming(athlete, position, rng) {
   const speed = athlete.skills.shootSpeed;
   return {
-    setup: rng.range(5.6, 7.2) - speed * 0.025,
-    interval: rng.range(2.6, 3.4) - (speed - 70) * 0.013,
-    leave: 0.9,
+    setup: setupTime(speed) + rng.range(1.2, 2.3),
+    interval: loadTime(speed) + rng.range(1.25, 2),
+    leave: 0.6 + 0.6 * slow(speed),
   };
 }
 
@@ -37,11 +42,12 @@ export function aimProfile(athlete, position, { pulse, pressure = 0 }) {
   const nerves = 1 + 0.45 * pressure * (1 - k.nerves / 99);
   return {
     zone: ZONE[position],
-    amp: (position === 'standing' ? 2.45 : 0.86) * (1.7 - 1.15 * s) * (1 + 0.8 * load * (1 - 0.5 * s)) * nerves,
+    amp: (position === 'standing' ? 2.45 : 0.86) * (2.05 - 1.52 * s) * (1 + 0.8 * load * (1 - 0.5 * s)) * nerves,
+    floor: 0.36 + 0.2 * (1 - s), // was selbst mit angehaltenem Atem bleibt
     settle: 0.45 + 0.5 * (1 - s),
     win: 1.5 + 1.5 * s - 0.7 * load,
-    load: 1.5 - (0.6 * k.shootSpeed) / 99,
-    setup: 4.2 - (1.6 * k.shootSpeed) / 99,
+    load: loadTime(k.shootSpeed),
+    setup: setupTime(k.shootSpeed),
     breath: (position === 'standing' ? 1.2 : 0.6) * (0.7 + 0.5 * load),
     pulseKick: 0.1 + 0.3 * load,
     rate: 2 + 2 * load,
@@ -51,15 +57,18 @@ export function aimProfile(athlete, position, { pulse, pressure = 0 }) {
 /** Restschwankung beim Luftanhalten: erst Beruhigung, dann ruhiges Fenster, dann Zittern. */
 export function steadiness(q, held) {
   if (held < 0) return 1;
-  return Math.min(2.2, 0.36 + 0.64 * Math.exp(-held / q.settle) + Math.max(0, (held - q.win) / 1.2) ** 1.5);
+  return Math.min(2.2, q.floor + (1 - q.floor) * Math.exp(-held / q.settle) + Math.max(0, (held - q.win) / 1.2) ** 1.5);
 }
 
-/** Auslenkung des Visiers zum Zeitpunkt t. held = Sekunden mit angehaltenem Atem, sonst -1. beat 0..1 Herzschlagphase. */
-export function sway(q, t, held, beat) {
-  const h = steadiness(q, held), b = held < 0 ? 1 : Math.exp(-held / 0.22), a = q.amp;
+/**
+ * Auslenkung des Visiers zum Zeitpunkt t. Alle Eingaben müssen sich stetig ändern, sonst springt das Visier:
+ * h Unruhe (geglättete steadiness), b Anteil des Atems 0..1, breath Atemphase, beat 0..1 Herzschlagphase.
+ */
+export function sway(q, t, h, b, breath, beat) {
+  const a = q.amp;
   return [
     a * h * (0.6 * Math.sin(1.9 * t) + 0.3 * Math.sin(4.6 * t + 1) + 0.06 * Math.sin(11.3 * t)),
-    a * h * (0.5 * Math.sin(2.3 * t + 2) + 0.3 * Math.sin(5.4 * t) + 0.06 * Math.sin(12.7 * t + 1)) + b * q.breath * Math.sin(t * q.rate) - a * q.pulseKick * Math.exp(-beat * 7),
+    a * h * (0.5 * Math.sin(2.3 * t + 2) + 0.3 * Math.sin(5.4 * t) + 0.06 * Math.sin(12.7 * t + 1)) + b * q.breath * Math.sin(breath) - a * q.pulseKick * Math.sin(Math.PI * beat) ** 2,
   ];
 }
 

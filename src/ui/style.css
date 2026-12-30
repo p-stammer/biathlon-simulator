@@ -89,3 +89,5 @@ body.racing{overflow:hidden;position:fixed;inset:0;overscroll-behavior:none}
 main>.news{white-space:normal;line-height:1.35;font-size:15px}
 .tabs3 .seg{display:grid;grid-template-columns:repeat(3,1fr)}.tabs3 .seg button{padding-left:4px;padding-right:4px}
 @media (orientation:landscape) and (max-height:500px){.boarded .steer{opacity:0}.board{font-size:13px}}
+.letterbox{--sab:0px;background:var(--ink)}.letterbox body{background:linear-gradient(#e9eff8,#e9eff8) no-repeat,var(--ink)}.letterbox body.racing{background:var(--ink)}
+.installed .hud{padding-top:calc(22px + var(--sat))}

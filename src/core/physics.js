@@ -4,12 +4,14 @@ export const G = 9.81;
 const RHO = 1.2;
 export const BOX_LEN = 1.5; // knapper als Athlet samt Ski, damit es im Feld weniger klemmt
 export const BOX_WIDTH = 0.5;
-const TUCK_CDA = 0.45; // Anteil der Luftwiderstandsfläche in der Hocke
+const TUCK_CDA = 0.34; // Anteil der Luftwiderstandsfläche in der Hocke
 const DRAFT_RANGE = 11;
 const BLOWN = 0.5; // Leistung, die nach dem Einbruch noch bleibt
 
-/** Vortrieb lässt nach, je näher man an die Grenze kommt, bei der Schieben nichts mehr bringt. */
-const pushEfficiency = (v) => clamp((13.5 - v) / 4.5, 0, 1);
+/** Vortrieb lässt nach, je näher man an die Grenze kommt, bei der Schieben nichts mehr bringt. Bergab ist sie früher erreicht: Dann lohnt sich die Hocke. */
+const pushEfficiency = (v, grade) => clamp((13.5 + 50 * Math.max(-0.12, Math.min(0, grade)) - v) / 4.5, 0, 1);
+/** Ab diesem Tempo ist die Hocke schneller als Schieben. */
+export const tuckSpeed = (grade) => 11 + 50 * Math.max(-0.12, Math.min(0, grade + 0.01));
 
 /** Größte Kurvengeschwindigkeit, die der Athlet noch sicher hält. */
 export function cornerLimit(track, s, grip) {
@@ -43,7 +45,7 @@ function resistance(p, v, grade, tuck, draft) {
 /** Leistung (Anteil der Dauerleistung), um mit v und Beschleunigung a zu laufen. */
 export function ratioFor(p, v, grade, draft = 0, a = 0) {
   const force = resistance(p, v, grade, false, draft) + p.mass * a;
-  return (force * v) / Math.max(0.15, pushEfficiency(v)) / p.cp;
+  return (force * v) / Math.max(0.15, pushEfficiency(v, grade)) / p.cp;
 }
 
 /** Verfügbare Spitzenleistung; ein leerer Speicher begrenzt sie. */
@@ -59,7 +61,8 @@ export function availableRatio(sk) {
  */
 export function stepSkier(sk, ctl, track, draft, dt) {
   const p = sk.phys;
-  const grade = track.gradeAt(sk.dist);
+  let grade = track.gradeAt(sk.dist);
+  if (grade < 0) grade *= track.plunge; // Abfahrten ziehen stärker, damit auch kurze Hügel schnell werden
   const curve = track.curveAt(sk.dist);
   const ratio = ctl.brake > 0 || ctl.tuck ? 0 : clamp(ctl.ratio, 0, availableRatio(sk));
   const power = ratio * p.cp;
@@ -67,13 +70,13 @@ export function stepSkier(sk, ctl, track, draft, dt) {
   sk.ratio = ratio;
   sk.draft = draft;
 
-  let force = Math.min(p.maxForce, power * pushEfficiency(sk.v) / Math.max(1, sk.v));
+  let force = Math.min(p.maxForce, power * pushEfficiency(sk.v, grade) / Math.max(1, sk.v));
   force -= resistance(p, sk.v, grade, sk.tuck, draft);
   let a = force / p.mass;
   if (ctl.brake > 0) a -= 3.2 * ctl.brake;
   const demand = (Math.abs(curve) * sk.v * sk.v) / (sk.slip ? p.grip * 0.4 : p.grip);
   sk.demand = demand;
-  if (demand > 0.7) a -= (demand - 0.7) * 0.5; // Rutschen kostet Tempo
+  if (demand > 1) a -= (demand - 1) * 0.6; // Rutschen kostet Tempo
   sk.v += a * dt;
 
   // Seitlich: Lenkung gegen die Fliehkraft
@@ -84,14 +87,15 @@ export function stepSkier(sk, ctl, track, draft, dt) {
   sk.vd += (wantVd - sk.vd) * Math.min(1, 6 * dt);
   const dBefore = sk.d;
   sk.d += sk.vd * dt;
-  const hw = track.halfWidth - 0.35;
+  const hw = track.halfWidth + 0.45; // Bis zur blauen Linie ist alles Strecke, erst dahinter bremst der Tiefschnee
   let out = false;
   if (Math.abs(sk.d) > hw) {
     sk.d = Math.sign(sk.d) * hw;
     out = track.kind !== 'penalty' && demand > 1 && sk.d * curve < 0; // zu schnell über den Außenrand: aus der Kurve geflogen
     if (sk.vd * sk.d > 0 && !out) sk.vd = 0;
-    sk.v -= Math.max(0, sk.v - 2.5) * 0.9 * dt; // Tiefschnee am Rand
   }
+  const deep = clamp((Math.abs(sk.d) - track.halfWidth) / 0.45, 0, 1);
+  if (deep) sk.v -= Math.max(0, sk.v - 2.5) * 0.9 * deep * dt;
 
   // Rutschen (0..1) für die Anzeige. Gestürzt wird nur, wer wirklich von der Strecke fliegt.
   sk.risk = demand > 1 ? clamp((sk.d * -Math.sign(curve)) / hw, 0.05, 1) : 0;

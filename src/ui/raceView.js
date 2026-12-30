@@ -189,7 +189,7 @@ export class RaceView {
     this.#ticker(me.series.position === 'prone' ? 'Liegendschießen' : 'Stehendschießen');
     this.range = new RangeGame({ canvas: box.querySelector('canvas'), trigger: box.querySelector('.trigger'), race: this.race, skier: me });
     const css = getComputedStyle(document.documentElement);
-    this.range.inset = 42 + (parseFloat(css.getPropertyValue('--sat')) || 0);
+    this.range.inset = (document.documentElement.classList.contains('installed') ? 56 : 42) + (parseFloat(css.getPropertyValue('--sat')) || 0);
     this.range.insetBottom = parseFloat(css.getPropertyValue('--sab')) || 0;
   }
   #closeRange() {

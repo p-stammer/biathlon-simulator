@@ -6,6 +6,14 @@ import { athleteScreen, createScreen, draftFor, homeScreen, menuScreen, moreScre
 import { check, exportCareer, loadCareer, saveCareer } from './ui/store.js';
 
 const app = document.getElementById('app');
+// iOS lässt bei Apps vom Startbildschirm teils einen Streifen in Höhe der Statusleiste frei, den keine Seite bemalen kann
+// (WebKit-Fehler 313800). Dann färben wir ihn passend ein und sparen den doppelten Abstand zum Home-Balken.
+const measure = () => {
+  const gap = navigator.standalone && innerHeight > innerWidth ? window.screen.height - innerHeight : 0;
+  document.documentElement.classList.toggle('letterbox', gap > 20 && gap < 120);
+  document.documentElement.classList.toggle('installed', !!navigator.standalone);
+};
+measure(); addEventListener('resize', measure); addEventListener('pageshow', measure);
 let career = loadCareer();
 let result = null, view = null, busy = false, preview = null;
 let screen = 'splash'; // splash, menu, help, create, career

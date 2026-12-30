@@ -1,5 +1,5 @@
 import { clamp } from './rng.js';
-import { BOX_LEN, BOX_WIDTH, availableRatio, cornerLimit, ratioFor } from './physics.js';
+import { BOX_LEN, BOX_WIDTH, availableRatio, cornerLimit, ratioFor, tuckSpeed } from './physics.js';
 
 /** Persönlichkeit: bestimmt Renneinteilung, Angriffslust und Geduld. */
 export function makeBrain(rng) {
@@ -84,8 +84,7 @@ export function think(sk, view, race, dt) {
   }
 
   // 4. Abfahrt und Kurven
-  const fast = sk.v > 9.5 - (sk.energy < 25 ? 1.5 : 0);
-  if ((grade < -0.025 && fast) || sk.v > 11) ctl.tuck = true;
+  if ((grade < -0.025 && sk.v > tuckSpeed(grade) - (sk.energy < 25 ? 1.5 : 0)) || sk.v > 11) ctl.tuck = true;
   const look = Math.max(6, sk.v * 2.2);
   for (let x = 0; x <= look; x += 4) {
     const lim = cornerLimit(track, sk.dist + x, p.grip) * b.risk;

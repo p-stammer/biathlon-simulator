@@ -238,10 +238,10 @@ export class Race {
   /** Aus der Kurve geflogen: ausrutschen, aufstehen, zurück auf die Strecke. */
   #stepFallen(sk, dt) {
     const rest = sk.upAt - this.time, hw = sk.track.halfWidth;
-    if (rest <= 0) { sk.state = 'ski'; sk.v = 1.5; sk.vd = 0; sk.d = Math.sign(sk.d) * Math.min(Math.abs(sk.d), hw - 0.4); return; }
+    if (rest <= 0) { sk.state = 'ski'; sk.v = 1.5; sk.vd = 0; sk.d = Math.sign(sk.d) * Math.min(Math.abs(sk.d), hw - 0.6); return; }
     const slow = Math.exp(-2.6 * dt);
     sk.v *= slow; sk.vd *= slow; sk.dist += sk.v * dt;
-    sk.d = clamp(sk.d + sk.vd * dt, -hw - 0.2, hw + 0.2);
+    sk.d = clamp(sk.d + sk.vd * dt, -hw - 0.9, hw + 0.9);
     if (rest < 1.4) sk.d += (Math.sign(sk.d) * (hw - 0.5) - sk.d) * Math.min(1, 3 * dt);
   }
 
@@ -281,8 +281,8 @@ export class Race {
     sk.state = 'range';
     sk.vd = 0; sk.risk = 0; sk.slip = 0; sk.tuck = false; sk.draft = 0; sk.demand = 0; sk.leadGap = null; sk.pushing = false; sk.braking = false; sk.ctl = null;
     sk.lane = this.#freeLane(sk);
-    const { laneS, mat, aisle, fork, first } = this.stand, s = laneS(sk.lane);
-    this.#glide(sk, 'in', [-fork, sk.d], [first - 5, aisle], ...(s - 3.2 > first - 2 ? [[s - 3.2, aisle]] : []), [s, mat]); // hinter den anderen vorbei auf die eigene Matte
+    const { laneS, mat, aisle, fork, first, gore } = this.stand, s = laneS(sk.lane);
+    this.#glide(sk, 'in', [-fork, sk.d], [-11, gore], [first - 5, aisle], ...(s - 3.2 > first - 2 ? [[s - 3.2, aisle]] : []), [s, mat]); // hinter den anderen vorbei auf die eigene Matte
     const t = shotTiming(sk.athlete, position, this.rng);
     sk.series = {
       position, manual: sk.isPlayer, hits: [false, false, false, false, false], shots: [], spares: this.def.spares ?? 0,
@@ -294,9 +294,10 @@ export class Race {
 
   /** Vorderste freie Matte, der Spieler etwas weiter hinten. Ist alles voll, wird geteilt. */
   #freeLane(sk) {
-    const used = new Set(this.skiers.filter((o) => o !== sk && o.state === 'range').map((o) => o.lane)), n = this.stand.lanes;
+    const used = new Set(this.skiers.filter((o) => o !== sk && o.series).map((o) => o.lane)), n = this.stand.lanes;
     for (let k = 0; k < n; k++) { const i = (k + (sk.isPlayer ? 3 : 0)) % n; if (!used.has(i)) return i; }
-    return this.rng.int(0, n - 1);
+    const next = this.skiers.filter((o) => o !== sk && o.series).sort((a, b) => b.series.shots.length - a.series.shots.length)[0]; // wird als Nächstes frei
+    return next?.lane ?? 0;
   }
 
   /** Fahrt im Stadion abseits der Strecke. phase: in (zur Matte), mat (dort), loop (zur Strafrunde), out (zur Strecke). */

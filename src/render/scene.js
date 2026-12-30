@@ -155,9 +155,9 @@ export class RaceScene {
     const w = this.world, eye = V1, look = V2, base = this.wide ? 46 : 60;
     let fov = base + Math.min(9, Math.max(0, focus.v - 6) * 1.1), stiff = 14, softLook = 9;
     if (shot === 'range' || shot === 'aim') {
-      const st = w.stand, z = -st.laneS(focus.lane), prone = focus.series?.position !== 'standing';
+      const st = w.stand, swing = shot === 'aim' ? ((focus.series?.view ?? 2) - 2) * 0.265 : 0, z = -st.laneS(focus.lane), prone = focus.series?.position !== 'standing';
       if (shot === 'range') { eye.set(st.mat + 4.3, prone ? 1.75 : 2.3, z - 3); look.set(st.mat - 2.5, prone ? 0.5 : 1.15, z + 0.4); fov = this.wide ? 40 : 54; stiff = 5; softLook = 6; }
-      else { eye.set(st.mat - 2.3, prone ? 0.85 : 1.7, z); look.set(st.targets, 1.05, z); fov = this.wide ? 13 : 21; stiff = 40; softLook = 40; }
+      else { eye.set(st.mat - 2.3, prone ? 0.85 : 1.7, z); look.set(st.targets, 1.05, z - swing); fov = this.wide ? 13 : 21; stiff = 40; softLook = 40; }
     } else {
       const at = (ds, d) => w.locate(focus.track, focus.dist + ds, d, {});
       const p = this.#place(focus, {});

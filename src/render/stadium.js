@@ -58,11 +58,11 @@ export class Stadium {
 
   /** Abzweig zum Schießstand, Gasse hinter den Matten und Rückweg auf die Strecke. */
   #lanes() {
-    const { fork, first, aisle, lastS, exit, start } = this.stand, { hw } = this;
-    this.band([[-fork - 5, -1.6], [first - 5, aisle], [lastS + 1, aisle], [exit + 5, -1.4]], 1.5, 0.05);
+    const { fork, first, aisle, lastS, exit, start, gore } = this.stand, { hw } = this;
+    this.band([[-fork - 6, -1.2], [-11, gore], [first - 5, aisle], [lastS + 1, aisle], [exit + 5, -1.4]], 1.5, 0.05);
     // Absperrung zwischen Zielgasse und Schießstand
-    this.boards(-(hw + 0.6), -8, start + 2, 1);
-    for (let i = 0; i < 6; i++) this.put(tube(0.1, 0.14, 0.7, 8), i % 2 ? WHITE : '#ff5a1f', -(hw - 1.3) - i * 0.3, 0.35, -14 + i * 1.2); // Kegel an der Gabelung
+    this.boards(-(hw + 0.6), -5, start + 2, 1);
+    for (let i = 0; i < 6; i++) this.put(tube(0.1, 0.14, 0.7, 8), i % 2 ? WHITE : '#ff5a1f', -(hw + 0.1 + i * 0.09), 0.35, -11.5 + i * 1.1); // Kegel an der Gabelung, zwischen beiden Spuren
     for (const [x, text, bg] of [[-(hw + 3.4), '← SCHIESSSTAND', INK], [hw + 1.9, 'ZIEL ↑', '#d6173a']]) {
       for (const k of [-1.3, 1.3]) this.put(tube(0.05, 0.05, 2.7, 6), STEEL, x + k, 1.35, -fork + 2);
       this.label(text, x, 2.35, -fork + 1.9, 3, 0.75, 0, bg, '#ffffff'); this.put(box(3.1, 0.85, 0.08), INK, x, 2.35, -fork + 2);
@@ -194,9 +194,9 @@ export class Stadium {
       this.put(box(4.4, 2.5, 4), ['#c23a3a', '#2a5fc4', '#2a8a5a', '#c98a2e', '#6a4aa8', '#1fa3a3'][i], x, 1.25, s); this.put(box(4.9, 0.32, 4.4), WHITE, x, 2.66, s); this.put(box(0.05, 1.8, 0.95), '#2b3346', x + 2.22, 0.9, s - 1); this.put(box(0.05, 0.8, 1.2), T.stars ? '#ffd98a' : '#bcd6f2', x + 2.22, 1.5, s + 0.8);
       for (let k = 0; k < 4; k++) this.put(box(0.05, 1.9, 0.09), ['#d6173a', '#0a47c2', '#ffd60a', '#10192b'][k], x + 2.45, 0.95, s + 0.1 + k * 0.16, [0, 0, 0.12]);
     }
-    const kx = -(hw + 2.1); // Kameraturm neben dem Ziel
-    for (const [a, b] of [[-0.6, -0.6], [0.6, -0.6], [-0.6, 0.6], [0.6, 0.6]]) this.put(tube(0.05, 0.05, 3, 5), STEEL, kx + a, 1.5, -4 + b);
-    this.put(box(1.5, 0.12, 1.5), '#8a6244', kx, 3, -4); this.person(kx - 0.2, 3.05, -4, 9); this.put(box(0.3, 0.35, 0.6), INK, kx + 0.4, 4.4, -4.3);
+    const kx = hw + 2; // Kameraturm rechts neben dem Ziel, vor der Tribüne
+    for (const [a, b] of [[-0.6, -0.6], [0.6, -0.6], [-0.6, 0.6], [0.6, 0.6]]) this.put(tube(0.05, 0.05, 3, 5), STEEL, kx + a, 1.5, -9 + b);
+    this.put(box(1.5, 0.12, 1.5), '#8a6244', kx, 3, -9); this.person(kx - 0.2, 3.05, -9, 9); this.put(box(0.3, 0.35, 0.6), INK, kx + 0.4, 4.4, -9.3);
     if (T.special === 'jump') { // Schanzenturm über dem Schießstand
       const x = targets - 40;
       for (let i = 0; i < 16; i++) this.put(box(7, 0.8, 9), WHITE, x, 42 - i * 2.75 + i * i * 0.05, 44 - i * 7, [-0.35, 0, 0]);

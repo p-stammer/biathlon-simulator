@@ -100,3 +100,55 @@ test('Jede Runde schließt sich, und nichts führt durch das Stadion', async () 
     }
   }
 });
+
+test('Visier bewegt sich immer flüssig, auch wenn Puls, Atem und Luftanhalten wechseln', async () => {
+  globalThis.window ??= { addEventListener() {}, removeEventListener() {} };
+  globalThis.devicePixelRatio ??= 1;
+  const { RangeGame } = await import('../src/shooting/range.js');
+  const on = {}, g = new Proxy({}, { get: (t, k) => t[k] ?? (k === 'createLinearGradient' ? () => ({ addColorStop() {} }) : () => {}), set: (t, k, v) => { t[k] = v; return true; } });
+  const el = { addEventListener: (e, f) => { on[e] = f; }, removeEventListener() {}, clientWidth: 390, clientHeight: 700, getContext: () => g };
+  const series = { position: 'standing', hits: Array(5).fill(false), shots: [], spares: 0, wind: 0.4, pressure: 1, leaveAt: null };
+  const skier = { athlete: athlete({ skills: skills(40) }), pulse: 185, series };
+  const game = new RangeGame({ canvas: el, trigger: { addEventListener() {} }, skier, race: { fire: (s, t, hit) => { series.hits[t] = hit; series.shots.push(hit); if (series.shots.length > 4) series.leaveAt = 1; } } });
+  const abs = () => { const p = game.point(); return [p[0] + game.view * 2.95, p[1]]; };
+  let before = null, v = null, jump = 0;
+  for (let i = 0; i < 2600; i++) {
+    if (i % 90 === 0) on.pointerdown({ pointerId: 1, clientX: 0, clientY: 0, preventDefault() {} });
+    if (i % 90 === 70) on.pointerup({ pointerId: 1 });
+    if (i % 400 === 399) game.fire();
+    skier.pulse = Math.max(130, skier.pulse - 0.02);
+    game.update(1 / 60);
+    const now = abs();
+    if (before) { const w = [now[0] - before[0], now[1] - before[1]]; if (v) jump = Math.max(jump, Math.hypot(w[0] - v[0], w[1] - v[1])); v = w; }
+    before = now;
+  }
+  assert.equal(series.shots.length, 5);
+  assert.equal(game.wind, 0.4);
+  assert.ok(jump < 0.25, `Sprung ${jump}`);
+});
+
+test('Schießtempo: Bester ist beim Anlegen und Nachladen ein Vielfaches schneller als ein Anfänger', () => {
+  const at = (n) => aimProfile(athlete({ skills: skills(n) }), 'prone', { pulse: 150 });
+  assert.ok(at(40).load > at(99).load * 3 && at(40).setup > at(99).setup * 2.5);
+});
+
+test('Einfahrt zum Schießstand führt an Kegeln und Banden vorbei, 30 eigene Matten', () => {
+  for (const length of ['short', 'long']) for (const d of [-3, 0, 3]) {
+    const r = new Race({ format: 'mass', venue: 'oslo', entries: single(30), rng: rng(2), length });
+    assert.equal(r.stand.lanes, 30);
+    const me = r.skiers[0];
+    me.state = 'ski'; me.dist = r.track.length - r.stand.fork - 0.1; me.d = d; me.v = 6;
+    for (let i = 0; i < 400 && me.via?.phase !== 'mat'; i++) {
+      r.step(0.05);
+      if (me.via && me.via.s > -13 && me.via.s < 34) assert.ok(me.via.d < -(r.track.halfWidth + 0.6) - 0.5, `${length} ${d}: s ${me.via.s} d ${me.via.d}`);
+    }
+    assert.equal(me.via.phase, 'mat');
+  }
+});
+
+test('Bis zur blauen Linie bremst der Streckenrand nicht', () => {
+  const r = new Race({ format: 'mass', venue: 'oslo', entries: single(1), rng: rng(2), playerId: 'none' }), me = r.skiers[0];
+  const speed = (d) => { me.state = 'ski'; me.dist = 40; me.v = 7; me.vd = 0; me.d = d; for (let i = 0; i < 20; i++) { me.d = d; me.ctl = { ratio: 1, brake: 0, tuck: false, steer: 0 }; me.ctlAt = r.time + 1; r.step(0.05); } return me.v; };
+  assert.ok(Math.abs(speed(0) - speed(-(r.track.halfWidth - 0.1))) < 0.05);
+  assert.ok(speed(-(r.track.halfWidth + 0.45)) < speed(0) - 0.5);
+});
