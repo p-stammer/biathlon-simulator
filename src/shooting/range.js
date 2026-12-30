@@ -143,17 +143,17 @@ export class RangeGame {
   #strip(g, cx, d, over) {
     const s = this.series, top = (this.inset ?? 0) * d + 34 * d;
     const disc = (x, y, r, fill) => { g.beginPath(); g.arc(x, y, r, 0, TAU); g.fillStyle = fill; g.fill(); };
-    g.fillStyle = '#ffffffe6'; g.beginPath(); g.roundRect(cx - 112 * d, top - 22 * d, 224 * d, (s.spares ? 92 : 72) * d, 12 * d); g.fill();
+    g.fillStyle = '#0d1628d9'; g.beginPath(); g.roundRect(cx - 112 * d, top - 22 * d, 224 * d, (s.spares ? 92 : 72) * d, 12 * d); g.fill();
     for (let i = 0; i < 5; i++) {
       const x = cx + (i - 2) * 38 * d, now = i === this.target && !over;
       disc(x, top, 13 * d, s.hits[i] ? '#ffffff' : '#10192b');
-      g.lineWidth = (now ? 4 : 2) * d; g.strokeStyle = now ? '#0a47c2' : '#10192b'; g.stroke();
+      g.lineWidth = (now ? 4 : 2) * d; g.strokeStyle = now ? '#ffd60a' : '#ffffff'; g.stroke();
       if (s.shots.length > i && !s.hits[i]) {
         g.strokeStyle = '#ff5470'; g.lineWidth = 3 * d; g.beginPath();
         g.moveTo(x - 5 * d, top - 5 * d); g.lineTo(x + 5 * d, top + 5 * d); g.moveTo(x + 5 * d, top - 5 * d); g.lineTo(x - 5 * d, top + 5 * d); g.stroke();
       }
     }
-    g.textAlign = 'center'; g.fillStyle = '#10192b'; g.font = `600 ${15 * d}px Barlow,sans-serif`;
+    g.textAlign = 'center'; g.fillStyle = '#ffffff'; g.font = `600 ${15 * d}px Barlow,sans-serif`;
     const w = Math.round(Math.abs(this.wind) * 5);
     g.fillText(w === 0 ? 'Kein Wind' : `Wind ${this.wind > 0 ? '→' : '←'} Stärke ${w} von 5`, cx, top + 38 * d);
     if (s.spares) g.fillText(`Nachlader übrig: ${Math.max(0, s.spares - Math.max(0, s.shots.length - 5))}`, cx, top + 58 * d);
@@ -164,12 +164,12 @@ export class RangeGame {
     const left = 20 * d, by = H - 74 * d - (this.insetBottom ?? 0) * d, bw = W - 170 * d;
     const calm = this.held > q.settle * 1.2 && this.held < q.win, air = this.held < 0 ? 1 : Math.max(0, 1 - this.held / (q.win + 1.2));
     const label = this.lock > 0 ? (this.phase === 'setup' ? (this.standing ? 'Stehend anlegen' : 'Liegend anlegen') : 'Nachladen') : this.held < 0 ? 'Zielen: Finger auflegen' : calm ? 'Jetzt ruhig' : this.held < q.win ? 'Beruhigt sich' : 'Luft wird knapp';
-    g.fillStyle = '#ffffffe6'; g.beginPath(); g.roundRect(left - 10 * d, by - 32 * d, bw + 20 * d, 86 * d, 12 * d); g.fill();
-    g.textAlign = 'left'; g.font = `600 ${15 * d}px Barlow,sans-serif`; g.fillStyle = '#10192b'; g.fillText(label, left, by - 10 * d);
-    g.fillStyle = '#c3d0e4'; g.fillRect(left, by, bw, 16 * d);
-    g.fillStyle = this.held < 0 ? '#7f93b5' : calm ? '#0a47c2' : this.held < q.win ? '#5d8be6' : '#d6173a'; g.fillRect(left, by, bw * air, 16 * d);
+    g.fillStyle = '#0d1628d9'; g.beginPath(); g.roundRect(left - 10 * d, by - 32 * d, bw + 20 * d, 86 * d, 12 * d); g.fill();
+    g.textAlign = 'left'; g.font = `600 ${15 * d}px Barlow,sans-serif`; g.fillStyle = '#ffffff'; g.fillText(label, left, by - 10 * d);
+    g.fillStyle = '#ffffff33'; g.fillRect(left, by, bw, 16 * d);
+    g.fillStyle = this.held < 0 ? '#7f93b5' : calm ? '#25b36b' : this.held < q.win ? '#5d8be6' : '#d6173a'; g.fillRect(left, by, bw * air, 16 * d);
     g.beginPath(); g.arc(left + 8 * d, by + 36 * d, (5 + 3 * Math.exp(-this.beat * 5)) * d, 0, TAU); g.fillStyle = '#d6173a'; g.fill();
-    g.fillStyle = '#10192b'; g.fillText(`Puls ${Math.round(this.skier.pulse)}`, left + 24 * d, by + 41 * d);
+    g.fillStyle = '#ffffff'; g.fillText(`Puls ${Math.round(this.skier.pulse)}`, left + 24 * d, by + 41 * d);
   }
 
   /** Nur für Tests: aktuelle Ruhe des Visiers. */

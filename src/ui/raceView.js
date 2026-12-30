@@ -10,19 +10,16 @@ const BRAKE = 0.12, TUCK = 0.27; // Zonen des Temporeglers von unten
 const HTML = `
 <canvas class="scene"></canvas>
 <div class="hud">
-  <div class="top"><div><b data-h="rank"></b><span data-h="gap"></span></div>
-    <div class="right"><b data-h="speed"></b><span data-h="lap"></span><span data-h="shots" class="dots"></span></div></div>
-  <canvas class="map" width="288" height="384" aria-hidden="true"></canvas>
-  <div class="chips"><span data-h="lead" class="chip" hidden></span><span data-h="draft" class="chip" hidden><b>Windschatten</b><i><em></em></i></span><span data-h="corner" class="chip warn" hidden></span><span data-h="near" class="chip dark" hidden></span></div>
-  <div class="toast" data-h="toast" role="status"></div>
-  <div class="board" data-h="board" hidden></div>
-  <div class="steer" data-h="steer"><i></i><span>Lenken: seitlich ziehen</span></div>
+  <div class="rail">
+    <div class="strip"><b data-h="rank"></b><div class="info"><span data-h="gap"></span><span data-h="lap"></span></div><span data-h="shots" class="miss" hidden></span><div class="speed"><b data-h="speed"></b><small>km/h</small></div><button class="quit" data-h="pause" aria-label="Pause"><i></i></button></div>
+    <div class="under"><canvas class="map" width="288" height="384" aria-hidden="true"></canvas>
+      <div class="feed"><div class="board" data-h="board" hidden></div><div class="toast" data-h="toast" role="status"></div>
+        <div class="chips"><span data-h="corner" class="chip warn" hidden></span><span data-h="near" class="chip" hidden></span><span data-h="lead" class="chip" hidden></span><span data-h="draft" class="chip" hidden>Windschatten<i><em></em></i></span></div></div></div>
+  </div>
+  <div class="steer" data-h="steer"><i></i><span>Hier seitlich ziehen zum Lenken</span></div>
   <button class="push" data-h="push" hidden>Anschieben</button>
-  <div class="tempo" data-h="tempo" role="slider" tabindex="0" aria-label="Tempo" aria-valuemin="0" aria-valuemax="100"><em class="base"></em><i></i>
-    <span style="bottom:88%">Sprint</span><span style="bottom:60%">Hart</span><span style="bottom:34%">Locker</span><span style="bottom:15%">Hocke</span><span style="bottom:2%">Bremse</span></div>
-  <div class="energy"><i data-h="cap"></i><i data-h="energy"></i><span data-h="etext"></span></div>
-  <div class="pulse" data-h="pulse"><i></i><b></b><span>Puls</span></div>
-  <button class="quit" data-h="pause" aria-label="Pause">II</button>
+  <div class="tempo" data-h="tempo" role="slider" tabindex="0" aria-label="Tempo" aria-valuemin="0" aria-valuemax="100"><div class="groove"><em class="base"></em></div><i><span data-h="zone"></span></i></div>
+  <div class="foot"><div class="pulse" data-h="pulse"><i></i><b></b></div><div class="energy"><i data-h="cap"></i><i data-h="energy"></i><span data-h="etext"></span></div></div>
 </div>
 <div class="shoot" hidden><canvas></canvas><button class="trigger">Abzug</button><div class="ticker"></div></div>
 <div class="wait" hidden><div><h2></h2><p></p><div class="load"><i></i></div></div></div>
@@ -192,7 +189,7 @@ export class RaceView {
     this.#ticker(me.series.position === 'prone' ? 'Liegendschießen' : 'Stehendschießen');
     this.range = new RangeGame({ canvas: box.querySelector('canvas'), trigger: box.querySelector('.trigger'), race: this.race, skier: me });
     const css = getComputedStyle(document.documentElement);
-    this.range.inset = 34 + (parseFloat(css.getPropertyValue('--sat')) || 0);
+    this.range.inset = 42 + (parseFloat(css.getPropertyValue('--sat')) || 0);
     this.range.insetBottom = parseFloat(css.getPropertyValue('--sab')) || 0;
   }
   #closeRange() {
@@ -217,9 +214,10 @@ export class RaceView {
       set(h.rank, me.lastSplit ? `${me.lastSplit.rank}.` : '–');
       set(h.gap, formatTime(Math.max(0, race.time - me.startTime + me.timePenalty) * (me.state === 'done' ? 0 : 1) + (me.net ?? 0) * (me.state === 'done' ? 1 : 0)));
     }
-    set(h.speed, `${Math.round(me.state === 'ski' || me.state === 'range' ? me.v * 3.6 : 0)} km/h`);
-    set(h.lap, me.track.kind === 'penalty' ? 'Strafrunde' : me.state === 'range' ? 'Schießstand' : `Runde ${Math.min(me.lap + 1, race.def.laps)}/${race.def.laps}`);
-    set(h.shots, me.shoots.length ? `Fehler ${me.shoots.map((s) => s.misses).join(' ')}` : '');
+    set(h.speed, `${Math.round(me.state === 'ski' || me.state === 'range' ? me.v * 3.6 : 0)}`);
+    set(h.lap, me.track.kind === 'penalty' ? (me.penaltyLeft > me.track.length * 1.01 ? `Strafrunde ${Math.floor(me.dist / me.track.length) + 1} von ${Math.round(me.penaltyLeft / me.track.length)}` : 'Strafrunde') : me.state === 'range' ? 'Schießstand' : `Runde ${Math.min(me.lap + 1, race.def.laps)}/${race.def.laps}`);
+    h.shots.hidden = !me.shoots.length;
+    set(h.shots, me.shoots.map((s) => s.misses).join(' '));
     h.energy.style.width = `${me.energy}%`;
     h.energy.className = me.blown ? 'empty' : me.energy < 20 ? 'low' : '';
     h.cap.style.width = `${me.cap}%`;
@@ -243,11 +241,13 @@ export class RaceView {
     const canPush = me.state === 'ski' && lead && lead.gap < BOX_LEN + 1.6 && Math.abs(lead.d - me.d) < 0.6 && me.v > 7 && lead.sk.tuck;
     if (h.push.hidden === !!canPush && !this.pushHeld) h.push.hidden = !canPush;
     h.push.classList.toggle('on', me.pushing);
-    h.tempo.querySelector('i').style.bottom = `calc(${this.tempo * 100}% - ${this.tempo * 40}px)`;
+    h.tempo.querySelector('i').style.bottom = `calc(${this.tempo * 100}% - ${this.tempo * 30}px)`;
+    set(h.zone, this.tempo < BRAKE ? 'Bremse' : this.tempo < TUCK ? 'Hocke' : this.tempo < 0.52 ? 'Locker' : this.tempo < 0.8 ? 'Hart' : 'Sprint');
+    h.steer.classList.toggle('known', race.time - me.startTime > 9);
     const base = TUCK + ((1 - 0.55) / (me.phys.maxRatio - 0.55)) * (1 - TUCK);
     h.tempo.querySelector('.base').style.bottom = `${base * 100}%`;
     h.tempo.setAttribute('aria-valuenow', Math.round(this.tempo * 100));
-    h.steer.querySelector('i').style.transform = `translateX(${this.steer * 42}px)`;
+    h.steer.querySelector('i').style.transform = `translateX(${this.steer * 38}px)`;
     if (this.race.time > this.toastUntil) h.toast.classList.remove('on');
     this.#board(me);
     this.#drawMap(me);
@@ -285,7 +285,7 @@ export class RaceView {
     const lo = Math.min(...t.y), hi = Math.max(...t.y);
     this.prof = [...t.y].map((y, i) => [16 + (i / t.n) * (W - 32), 364 - ((y - lo) / (hi - lo)) * 64]);
     const c = this.mapBase = Object.assign(document.createElement('canvas'), { width: W, height: 384 }), g = c.getContext('2d');
-    g.fillStyle = 'rgba(255,255,255,.88)'; g.beginPath(); g.roundRect(0, 0, W, 384, 30); g.fill();
+    g.fillStyle = 'rgba(255,255,255,.94)'; g.beginPath(); g.roundRect(0, 0, W, 384, 30); g.fill();
     g.lineCap = g.lineJoin = 'round';
     for (const [pts, w] of [[this.way, 11], [this.prof, 7]]) for (let i = 0; i < t.n; i++) {
       if (i === t.n - 1 && pts === this.prof) break;

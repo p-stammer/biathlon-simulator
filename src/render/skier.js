@@ -7,38 +7,42 @@ import { looksOf } from './looks.js';
  * Knie und Ellbogen ergeben sich daraus (Zwei-Knochen-IK). So lassen sich Haltungen weich überblenden.
  * Koordinaten: vorne ist -z, rechts +x, Füße bei y = 0.
  */
-const material = paint();
+const material = new THREE.MeshPhongMaterial({ vertexColors: true, specular: '#20262f', shininess: 22 }); // weiche Flächen, leichter Glanz wie Rennanzug
 const THIGH = 0.44, SHIN = 0.43, UPPER = 0.29, FORE = 0.27, SPINE = 0.5, DARK = '#1b1f2a';
+
+const outer = (x, z) => x > 0.78 * Math.hypot(x, z); // Streifen an der Außenseite
 
 function torsoGeo(l) {
   const suit = (x, y, z) => {
-    if (y > 0.43) return l.trim; // Schulterpasse
-    if (Math.abs(x) > 0.13 && y < 0.36) return l.trim; // Seitenstreifen
-    if (y < 0.07) return l.legs;
-    return Math.abs(y - 0.2 - Math.abs(x) * 0.9) < 0.035 && z < 0 ? l.trim : l.suit; // Winkel auf der Brust
+    if (y > 0.545) return DARK; // Kragen
+    if (y > 0.45) return l.trim; // Schulterpasse
+    if (outer(Math.abs(x), z)) return l.trim; // Seitenstreifen
+    if (y < 0.06) return l.legs;
+    return l.suit;
   };
   return merge([
-    part(lathe([[0.001, -0.03], [0.15, -0.02], [0.148, 0.06], [0.14, 0.13], [0.16, 0.24], [0.188, 0.35], [0.19, 0.43], [0.15, 0.5], [0.066, 0.54], [0.056, 0.6]], 14), suit, [0, 0, 0], [0, 0, 0], [1.12, 1, 0.72]),
-    part(box(0.035, 0.44, 0.02), DARK, [-0.1, 0.27, 0.125], [0.06, 0, 0.1]), part(box(0.035, 0.44, 0.02), DARK, [0.1, 0.27, 0.125], [0.06, 0, -0.1]),
-    part(box(0.32, 0.035, 0.235), DARK, [0, 0.075, 0]),
+    part(lathe([[0.001, -0.04], [0.09, -0.035], [0.146, -0.01], [0.15, 0.03], [0.145, 0.06], [0.139, 0.12], [0.148, 0.19], [0.164, 0.26], [0.182, 0.33], [0.19, 0.39], [0.186, 0.45], [0.168, 0.485], [0.13, 0.515], [0.08, 0.535], [0.062, 0.545], [0.058, 0.6]], 28), suit, [0, 0, 0], [0, 0, 0], [1.12, 1, 0.72]),
+    part(tube(0.152, 0.152, 0.035, 28), DARK, [0, 0.07, 0], [0, 0, 0], [1.12, 1, 0.73]),
   ]);
 }
-const pelvisGeo = (l) => merge([part(ball(0.142, 2), l.legs, [0, -0.01, 0], [0, 0, 0], [1.1, 0.8, 0.82])]);
-const thighGeo = (l) => merge([part(lathe([[0.001, 0.05], [0.082, 0.04], [0.094, -0.06], [0.082, -0.22], [0.06, -0.38], [0.056, -THIGH], [0.001, -THIGH - 0.04]], 10), (x, y) => (x > 0.035 && y < 0 ? l.trim : l.legs))]);
-const shinGeo = (l) => merge([part(lathe([[0.001, 0.05], [0.056, 0.03], [0.062, -0.1], [0.052, -0.24], [0.037, -0.38], [0.001, -0.4]], 10), (x) => (x > 0.03 ? l.trim : l.legs))]);
+const pelvisGeo = (l) => merge([part(ball(0.142, 3), l.legs, [0, -0.01, 0], [0, 0, 0], [1.1, 0.8, 0.82])]);
+const thighGeo = (l) => merge([part(lathe([[0.001, 0.05], [0.082, 0.04], [0.094, -0.06], [0.092, -0.13], [0.081, -0.23], [0.066, -0.33], [0.058, -0.4], [0.056, -THIGH], [0.001, -THIGH - 0.045]], 20), (x, y, z) => (outer(x, z) && y < -0.02 ? l.trim : y < -0.415 ? DARK : l.legs))]);
+const shinGeo = (l) => merge([part(lathe([[0.001, 0.05], [0.04, 0.042], [0.056, 0.02], [0.057, -0.04], [0.063, -0.11], [0.058, -0.19], [0.046, -0.28], [0.038, -0.36], [0.036, -0.4], [0.001, -0.41]], 20), (x, y, z) => (y < -0.33 ? DARK : outer(x, z) ? l.trim : l.legs))]);
 const skiGeo = (l) => merge([
-  part(box(0.092, 0.09, 0.25), l.skis === '#ffffff' ? DARK : '#eef2f8', [0, 0.075, -0.02]), part(box(0.085, 0.14, 0.13), DARK, [0, 0.15, 0.035]),
+  part(ball(0.052, 2), l.skis === '#ffffff' ? DARK : '#eef2f8', [0, 0.07, -0.085], [0, 0, 0], [0.95, 0.82, 1.35]), part(ball(0.054, 2), l.skis === '#ffffff' ? DARK : '#eef2f8', [0, 0.08, 0.025], [0, 0, 0], [0.9, 0.95, 1.3]),
+  part(tube(0.05, 0.053, 0.15, 14), DARK, [0, 0.155, 0.035], [0.06, 0, 0]), part(tube(0.053, 0.053, 0.03, 14), l.trim, [0, 0.2, 0.035], [0.06, 0, 0]),
   part(box(0.094, 0.018, 0.27), l.trim, [0, 0.03, -0.02]),
   part(box(0.048, 0.016, 1.62), (x, y, z) => (z < -0.45 || z > 0.55 ? '#ffffff' : l.skis), [0, 0.012, -0.08]),
   part(box(0.044, 0.014, 0.15), l.skis, [0, 0.032, -0.96], [0.33, 0, 0]),
 ]);
-const upperGeo = (l) => merge([part(ball(0.068, 1), l.trim), part(lathe([[0.001, 0.02], [0.058, 0], [0.056, -0.12], [0.045, -UPPER], [0.001, -UPPER - 0.02]], 8), l.suit)]);
+const upperGeo = (l) => merge([part(ball(0.07, 2), l.trim), part(lathe([[0.001, 0.02], [0.05, 0.01], [0.06, -0.03], [0.058, -0.11], [0.05, -0.2], [0.045, -UPPER], [0.001, -UPPER - 0.035]], 16), (x, y, z) => (outer(x, z) ? l.trim : l.suit))]);
 const foreGeo = (l) => merge([
-  part(lathe([[0.001, 0.03], [0.046, 0.01], [0.045, -0.1], [0.032, -FORE + 0.04], [0.001, -FORE + 0.03]], 8), (x, y) => (y < -0.13 ? l.trim : l.suit)),
-  part(ball(0.046, 1), DARK, [0, -FORE + 0.005, 0], [0, 0, 0], [0.9, 1.15, 1]),
+  part(lathe([[0.001, 0.035], [0.042, 0.015], [0.047, -0.04], [0.042, -0.12], [0.033, -FORE + 0.05], [0.001, -FORE + 0.03]], 16), (x, y) => (y < -0.17 ? l.trim : l.suit)),
+  part(tube(0.038, 0.034, 0.05, 14), l.trim === '#ffffff' ? l.suit : l.trim, [0, -FORE + 0.06, 0]),
+  part(ball(0.045, 2), DARK, [0, -FORE + 0.005, 0], [0, 0, 0], [0.85, 1.2, 1]), part(ball(0.02, 1), DARK, [0, -FORE + 0.01, -0.04], [0, 0, 0], [0.9, 1.5, 0.9]),
 ]);
 const poleGeo = (l) => merge([
-  part(tube(0.018, 0.018, 0.13, 6), DARK, [0, 0, 0]), part(tube(0.0095, 0.008, 1.34, 5), l.poles, [0, -0.7, 0]), part(tube(0.012, 0.035, 0.03, 6), DARK, [0, -1.33, 0]),
+  part(tube(0.018, 0.018, 0.13, 6), DARK, [0, 0, 0]), part(tube(0.0095, 0.008, 1.34, 7), (x, y) => (y > 0.25 ? DARK : l.poles), [0, -0.7, 0]), part(tube(0.012, 0.035, 0.03, 6), DARK, [0, -1.33, 0]),
 ]);
 /** Kleinkaliber, Lauf nach -z. */
 const rifleGeo = () => merge([
@@ -48,10 +52,13 @@ const rifleGeo = () => merge([
   part(box(0.03, 0.07, 0.16), '#d8dce4', [0, -0.055, -0.13]),
 ]);
 
+/** Zu ähnliche Farben: Ein blondes Haar mit gelbem Band sähe aus wie ein Helm. */
+const near = (a, b) => { const p = new THREE.Color(a), q = new THREE.Color(b); return Math.hypot(p.r - q.r, p.g - q.g, p.b - q.b) < 0.5; };
+
 function headGeo(l) {
   const hy = 0.155, hz = -0.025, parts = [
-    part(lathe([[0.001, -0.15], [0.05, -0.142], [0.086, -0.1], [0.112, -0.035], [0.122, 0.03], [0.112, 0.095], [0.075, 0.14], [0.001, 0.155]], 12), l.skin, [0, hy, hz], [0, 0, 0], [0.96, 1, 1.06]),
-    part(box(0.03, 0.05, 0.045), l.skin, [0, hy - 0.022, hz - 0.132], [0.25, 0, 0]),
+    part(lathe([[0.001, -0.15], [0.05, -0.142], [0.086, -0.1], [0.112, -0.035], [0.122, 0.03], [0.119, 0.07], [0.104, 0.108], [0.075, 0.138], [0.04, 0.152], [0.001, 0.156]], 24), l.skin, [0, hy, hz], [0, 0, 0], [0.96, 1, 1.06]),
+    part(ball(0.02, 2), l.skin, [0, hy - 0.028, hz - 0.136], [0.25, 0, 0], [0.85, 1.35, 1.1]),
     part(ball(0.026), l.skin, [-0.118, hy, hz + 0.01]), part(ball(0.026), l.skin, [0.118, hy, hz + 0.01]),
   ];
   const hair = (geo, at, rot, scale) => parts.push(part(geo, l.hair, [at[0], hy + at[1], hz + at[2]], rot, scale));
@@ -62,8 +69,8 @@ function headGeo(l) {
     if (!hat) parts.push(part(box(0.045, 0.012, 0.02), l.hair, [x, hy + 0.045, hz - 0.126]));
   }
   if (!bald) {
-    if (hat) hair(ball(0.135), [0, -0.02, 0.03], [0, 0, 0], [0.98, 0.9, 0.95]);
-    else hair(ball(0.146), [0, 0.03, 0.026], [0, 0, 0], [0.98, 1.06, 0.98]);
+    if (hat) hair(ball(0.135, 3), [0, -0.02, 0.03], [0, 0, 0], [0.98, 0.9, 0.95]);
+    else hair(ball(0.141, 3), [0, 0.03, 0.026], [0, 0, 0], [0.98, 1.06, 0.98]);
   }
   if (l.style === 'locken') {
     const spots = [[-0.12, 0.02, 0.03], [0.12, 0.02, 0.03], [-0.08, -0.03, 0.11], [0.08, -0.03, 0.11], [0, 0, 0.14]];
@@ -79,18 +86,21 @@ function headGeo(l) {
     for (const x of [-1, 1]) { hair(tube(0.036, 0.03, 0.32, 5), [x * 0.125, -0.19, 0.03], [0, 0, x * 0.12]); hair(ball(0.034), [x * 0.145, -0.36, 0.03]); }
   }
   if (l.headwear === 'muetze') {
-    parts.push(part(tube(0.1, 0.156, 0.15, 8), l.suit, [0, hy + 0.115, hz + 0.01]), part(tube(0.16, 0.16, 0.05, 8), l.trim, [0, hy + 0.062, hz + 0.01]), part(ball(0.045), l.trim, [0, hy + 0.215, hz + 0.01]));
+    parts.push(part(lathe([[0.155, 0], [0.156, 0.05], [0.142, 0.1], [0.108, 0.145], [0.06, 0.17], [0.001, 0.178]], 28), (x, y) => (Math.abs(y - 0.075) < 0.014 ? l.trim : l.suit), [0, hy + 0.05, hz + 0.01]), part(tube(0.16, 0.16, 0.05, 28), l.trim, [0, hy + 0.062, hz + 0.01]), part(ball(0.045), l.trim, [0, hy + 0.215, hz + 0.01]));
   } else if (l.headwear === 'stirnband') {
-    parts.push(part(tube(0.157, 0.157, 0.06, 9), l.trim === '#ffffff' ? l.suit : l.trim, [0, hy + 0.068, hz + 0.004]));
+    parts.push(part(tube(0.149, 0.152, 0.062, 28), near(l.trim, l.hair) || l.trim === '#ffffff' ? (near(l.suit, l.hair) ? '#ffffff' : l.suit) : l.trim, [0, hy + 0.068, hz + 0.004]));
   } else if (l.headwear === 'kappe') {
-    parts.push(part(ball(0.153), l.suit, [0, hy + 0.07, hz + 0.01], [0, 0, 0], [1, 0.72, 1]), part(box(0.2, 0.02, 0.13), l.trim, [0, hy + 0.06, hz - 0.18]));
+    parts.push(part(ball(0.153, 3), l.suit, [0, hy + 0.07, hz + 0.01], [0, 0, 0], [1, 0.72, 1]), part(box(0.2, 0.02, 0.13), l.trim, [0, hy + 0.06, hz - 0.18]));
   }
   if (l.beard === 'kurz' || l.beard === 'lang') hair(ball(0.102), [0, -0.085, -0.045], [0, 0, 0], [1, 0.62, 0.98]);
   if (l.beard === 'lang') hair(tube(0.085, 0.03, 0.2, 6), [0, -0.19, -0.075], [0.12, 0, 0], [1, 1, 0.6]);
   if (l.beard === 'schnauzer') { hair(box(0.065, 0.028, 0.04), [-0.03, -0.062, -0.125], [0, 0, 0.25]); hair(box(0.065, 0.028, 0.04), [0.03, -0.062, -0.125], [0, 0, -0.25]); }
   if (l.beard === 'kinn') hair(ball(0.045), [0, -0.135, -0.085], [0, 0, 0], [0.9, 1.1, 0.9]);
   if (l.beard === 'ohne' || l.beard === 'kinn') parts.push(part(box(0.05, 0.01, 0.02), '#a8584c', [0, hy - 0.075, hz - 0.12]));
-  if (l.lens) parts.push(part(box(0.23, 0.065, 0.06), l.lens, [0, hy + 0.012, hz - 0.118]));
+  if (l.lens) { // gewölbte Sportbrille mit Bügeln
+    const glass = new THREE.CylinderGeometry(0.131, 0.128, 0.062, 20, 1, true, Math.PI - 1.05, 2.1);
+    parts.push(part(glass, l.lens, [0, hy + 0.014, hz], [0, 0, 0], [0.98, 1, 1.09]), part(tube(0.127, 0.127, 0.014, 28), DARK, [0, hy + 0.04, hz], [0, 0, 0], [1, 1, 1.08]));
+  }
   return merge(parts);
 }
 
@@ -99,12 +109,13 @@ const numberCache = new Map();
 function numberMaterial(n, color) {
   const key = `${n}${color}`;
   if (!numberCache.has(key)) {
-    const c = Object.assign(document.createElement('canvas'), { width: 64, height: 64 }), g = c.getContext('2d');
-    g.fillStyle = color; g.fillRect(0, 0, 64, 64);
-    g.fillStyle = '#10192b'; g.font = '700 42px "Barlow Semi Condensed",sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.fillText(n, 32, 35);
+    const c = Object.assign(document.createElement('canvas'), { width: 128, height: 128 }), g = c.getContext('2d');
+    g.fillStyle = color; g.fillRect(0, 0, 128, 128);
+    g.fillStyle = '#0a47c2'; g.fillRect(0, 0, 128, 15); g.fillStyle = '#d6173a'; g.fillRect(0, 113, 128, 15);
+    g.fillStyle = '#10192b'; g.font = '700 86px "Barlow Semi Condensed",sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText(n, 64, 70);
     const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
-    numberCache.set(key, new THREE.MeshLambertMaterial({ map: t }));
+    numberCache.set(key, new THREE.MeshLambertMaterial({ map: t, side: THREE.DoubleSide }));
   }
   return numberCache.get(key);
 }
@@ -125,7 +136,8 @@ export function forgetFigure(athlete) {
   const f = figures.get(figureKey(athlete));
   if (f) { Object.values(f.geo).forEach((g) => g.dispose()); figures.delete(figureKey(athlete)); }
 }
-let rifle = null;
+let rifle = null, vest = null;
+const vestGeo = () => new THREE.LatheGeometry([[0.147, 0.15], [0.158, 0.21], [0.171, 0.27], [0.187, 0.33], [0.195, 0.39], [0.19, 0.45], [0.176, 0.48]].map(([r, y]) => new THREE.Vector2(r, y)), 14, -0.82, 1.64);
 
 // ---------- Haltungen ----------
 // [Becken x, y, z, Vorlage, Hand x, y, z, Fuß x, y, z, Skiwinkel, Stock x, y, z] je Seite k (-1 links, 1 rechts)
@@ -187,10 +199,9 @@ export class SkierModel {
     this.pelvis = mesh(); this.torso = mesh(); this.head = mesh(); this.rifle = mesh();
     this.rifle.geometry = rifle ??= rifleGeo();
     this.sides = [-1, 1].map((k) => ({ k, thigh: mesh(), shin: mesh(), ski: mesh(), upper: mesh(), fore: mesh(), pole: mesh() }));
-    this.bib = new THREE.Mesh(new THREE.PlaneGeometry(0.25, 0.25));
-    this.bib.position.set(0, 0.29, 0.147); this.bib.rotation.x = 0.05;
-    this.chest = new THREE.Mesh(new THREE.PlaneGeometry(0.2, 0.2));
-    this.chest.position.set(0, 0.3, -0.142); this.chest.rotation.set(0.03, Math.PI, 0);
+    // Startleibchen: liegt gewölbt auf Rücken und Brust
+    this.bib = new THREE.Mesh(vest ??= vestGeo()); this.chest = new THREE.Mesh(vest); this.chest.rotation.y = Math.PI;
+    for (const m of [this.bib, this.chest]) m.scale.set(1.15, 1, 0.76);
     this.torso.add(this.bib, this.chest);
     this.w = { stand: 1 }; this.stride = 0; this.lie = 0; this.effort = 0.8; this.vd = 0;
     scene.add(this.group);

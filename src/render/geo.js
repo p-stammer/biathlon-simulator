@@ -18,11 +18,11 @@ export function merge(parts) {
     g.applyMatrix4(m);
     for (const v of g.attributes.position.array) pos.push(v);
     for (const v of g.attributes.normal.array) nor.push(v);
-    const n = g.attributes.position.count;
+    const n = g.attributes.position.count, span = p.geo.type === 'LatheGeometry' ? 6 : 3; // gedrehte Körper vierecksweise färben, sonst zackt die Kante
     if (!local) c.set(p.color);
     for (let i = 0; i < n; i++) {
-      if (local && i % 3 === 0) {
-        const mid = (k) => (local[i * 3 + k] + local[i * 3 + 3 + k] + local[i * 3 + 6 + k]) / 3;
+      if (local && i % span === 0) {
+        const mid = (k) => { let v = 0; for (let q = 0; q < span; q++) v += local[(i + q) * 3 + k]; return v / span; };
         c.set(p.color(mid(0), mid(1), mid(2)));
       }
       col.push(c.r, c.g, c.b);

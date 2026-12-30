@@ -64,12 +64,12 @@ export function createScreen(d) {
   </main><footer class="bar"><button class="main" data-act="start" ${left > 0 || !d.first.trim() || !d.last.trim() ? 'disabled' : ''}>${left > 0 ? `Noch ${left} Punkte verteilen` : 'Karriere starten'}</button></footer>`;
 }
 
-const TABS = [['home', 'Karriere'], ['athlete', 'Athlet'], ['table', 'Weltcup'], ['more', 'Mehr']];
+const TABS = [['home', 'Karriere', 'M3 20 9 9l4 6 3-4 5 9zM16 5.500a1.500 1.500 0 1 0 .01 0'], ['athlete', 'Athlet', 'M12 11a4 4 0 1 0-.01 0M4 21c0-4 4-6 8-6s8 2 8 6'], ['table', 'Weltcup', 'M7 4h10v5a5 5 0 0 1-10 0zM7 6H4c0 3 1 4 3 4M17 6h3c0 3-1 4-3 4M12 14v4M8 21h8'], ['more', 'Mehr', 'M4 7h9M17 7h3M4 17h3M11 17h9M15 5v4M9 15v4']];
 export function shell(career, tab, inner, action = '') {
   const p = getPlayer(career);
   return `<header class="head"><div><h1>${esc(fullName(p))}</h1><p>${flag(p.nation)}, ${p.age} Jahre, Saison ${seasonLabel(career)}</p></div><b class="ovr">${Math.round(overall(p.skills))}<small>Gesamt</small></b></header>
   <main>${inner}</main>${action ? `<footer class="bar over">${action}</footer>` : ''}
-  <nav>${TABS.map(([k, l]) => `<button data-tab="${k}" ${k === tab ? 'aria-current="page"' : ''}>${l}</button>`).join('')}</nav>`;
+  <nav>${TABS.map(([k, l, d]) => `<button data-tab="${k}" ${k === tab ? 'aria-current="page"' : ''}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>${l}</button>`).join('')}</nav>`;
 }
 
 export function homeScreen(career, ui) {
@@ -117,7 +117,7 @@ export function tableScreen(career, key) {
     const show = all.map((a, i) => [a, i]).filter(([, i]) => i < 40 || i === me);
     rows = `<table>${show.map(([a, i]) => `<tr class="${a.isPlayer ? 'me' : ''}"><td>${i + 1}</td><td>${esc(fullName(a))}<small>${flag(a.nation)}</small></td><td>${a.points[key]}</td></tr>`).join('')}</table>`;
   }
-  return shell(career, 'table', `<section>${seg('table', Object.entries(names), key)}${rows}</section>`);
+  return shell(career, 'table', `<section class="tabs3">${seg('table', Object.entries(names), key)}${rows}</section>`);
 }
 
 export function moreScreen(career, assist) {

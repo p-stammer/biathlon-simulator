@@ -13,7 +13,7 @@ const SUITS = {
   ITA: ['#2a6fdb', '#ffffff', '#12305f'], SUI: ['#e0262b', '#ffffff', '#2a2d36'], AUT: ['#ffffff', '#d92b3a', '#d92b3a'], CZE: ['#2f55b0', '#d92b3a', '#f2f4f8'],
   FIN: ['#ffffff', '#2f6fd0', '#2f6fd0'], UKR: ['#f5d21d', '#2a74d4', '#2a74d4'], SLO: ['#2f9e55', '#ffffff', '#1f4f8a'], USA: ['#28386e', '#d92b3a', '#e9edf5'],
   KAZ: ['#19a7b8', '#f2cf1d', '#0e5f6e'], POL: ['#ffffff', '#d9415d', '#8f1f35'], EST: ['#3f8fd0', '#16181f', '#e9edf5'], LAT: ['#8d2b3a', '#ffffff', '#4d1620'],
-  LTU: ['#f0b91a', '#2d8a4a', '#a52a34'], BUL: ['#ffffff', '#2f9e6e', '#b8313c'], SVK: ['#4b6cb7', '#ffffff', '#b8313c'], CAN: ['#d92b3a', '#16181f', '#16181f'],
+  LTU: ['#f0b91a', '#2d8a4a', '#a52a34'], BUL: ['#f4f6fa', '#2f9e6e', '#b8313c'], SVK: ['#4b6cb7', '#ffffff', '#b8313c'], CAN: ['#d92b3a', '#16181f', '#16181f'],
   BEL: ['#16181f', '#f2cf1d', '#c9303c'], ROU: ['#f2cf1d', '#2f55b0', '#b8313c'],
 };
 
