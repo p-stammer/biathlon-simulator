@@ -151,6 +151,7 @@ export class RaceView {
       const curve = me.track.curveAt(me.dist);
       s += (0.65 * Math.sign(curve) * Math.min(me.demand, 2) * 1.5) / me.phys.steer;
     }
+    if (me.track.kind === 'penalty') s = (-me.d * 1.4 + Math.sign(me.track.curveAt(me.dist)) * Math.min(me.demand, 1) * 1.5) / me.phys.steer; // Strafrunde: Spur halten, nur das Tempo zählt
     c.steer = clamp(s, -1, 1);
     c.push = this.pushHeld || k.has('Space');
     me.braking = c.brake > 0;

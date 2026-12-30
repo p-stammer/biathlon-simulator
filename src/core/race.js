@@ -17,9 +17,9 @@ export const FORMATS = {
 
 /** Renndauer: Rundenlänge, Strafrunde, Startabstand und Strafzeit wachsen gemeinsam. */
 export const LENGTHS = {
-  short: { name: 'Kurz', scale: 0.12, penalty: 40, interval: 5, timePenalty: 8 },
-  medium: { name: 'Mittel', scale: 0.6, penalty: 50, interval: 7, timePenalty: 10 },
-  long: { name: 'Lang', scale: 1.2, penalty: 80, interval: 11, timePenalty: 18 },
+  short: { name: 'Kurz', scale: 0.05, penalty: 52, interval: 5, timePenalty: 8 },
+  medium: { name: 'Mittel', scale: 0.6, penalty: 60, interval: 7, timePenalty: 10 },
+  long: { name: 'Lang', scale: 1.2, penalty: 84, interval: 11, timePenalty: 18 },
 };
 export const DIFFICULTY = {
   easy: { name: 'Leicht', cp: 0.95, shoot: -0.05 },
@@ -47,8 +47,8 @@ export class Race {
     this.venue = VENUES[venue];
     this.track = courseTrack(this.venue, this.cfg.scale);
     this.penalty = penaltyTrack(this.cfg.penalty);
-    this.stand = standLayout(this.track, this.penalty);
     this.total = this.def.laps * this.track.length;
+    this.stand = standLayout(this.track, this.penalty);
     this.massed = !!this.def.massed;
     this.time = 0;
     this.wind = clamp(rng.gauss() * 0.35, -1, 1);
@@ -60,12 +60,13 @@ export class Race {
 
     this.skiers = [];
     this.teams = null;
+    const place = (i) => { const g = gridSlot(i); return { ...g, dist: g.dist + this.stand.start }; };
     if (this.def.legs) {
       this.teams = entries.map((t, i) => ({ ...t, bib: i + 1, leg: 0, done: null, misses: 0, spares: 0, runners: [] }));
-      this.teams.forEach((t, i) => this.#addLeg(t, 0, gridSlot(i)));
+      this.teams.forEach((t, i) => this.#addLeg(t, 0, place(i)));
     } else {
       entries.forEach((e, i) => {
-        const slot = this.def.start === 'grid' ? gridSlot(i) : { dist: 0, d: 0 };
+        const slot = this.def.start === 'grid' ? place(i) : { dist: this.stand.start, d: 0 };
         const startTime = this.def.start === 'interval' ? (i + 1) * this.cfg.interval : this.def.start === 'gaps' ? e.startGap ?? 0 : 0;
         this.#add(e, { bib: i + 1, startTime, ...slot });
       });
@@ -260,8 +261,8 @@ export class Race {
       sk.nextCp++;
       this.emit('split', sk, { split: sk.lastSplit });
     }
-    const L = this.track.length;
-    if (sk.dist >= (sk.lap + 1) * L) {
+    const L = this.track.length, last = sk.lap + 1 >= this.def.laps;
+    if (sk.dist >= (sk.lap + 1) * L - (last ? 0 : this.stand.fork)) { // vor dem Ziel links ab zum Schießstand
       sk.lap++;
       if (sk.lap >= this.def.laps) this.#finish(sk);
       else this.#enterRange(sk);
@@ -277,11 +278,10 @@ export class Race {
   #enterRange(sk) {
     const position = this.def.shoots[sk.lap - 1];
     sk.state = 'range';
-    sk.dist = sk.lap * this.track.length;
     sk.vd = 0; sk.risk = 0; sk.slip = 0; sk.tuck = false; sk.draft = 0; sk.demand = 0; sk.leadGap = null; sk.pushing = false; sk.braking = false; sk.ctl = null;
     sk.lane = this.#freeLane(sk);
-    const { laneS, mat, aisle } = this.stand, s = laneS(sk.lane);
-    this.#glide(sk, 'in', [0, sk.d], [s - 3.2, aisle], [s, mat]); // hinter den anderen vorbei auf die eigene Matte
+    const { laneS, mat, aisle, fork, first } = this.stand, s = laneS(sk.lane);
+    this.#glide(sk, 'in', [-fork, sk.d], [first - 5, aisle], ...(s - 3.2 > first - 2 ? [[s - 3.2, aisle]] : []), [s, mat]); // hinter den anderen vorbei auf die eigene Matte
     const t = shotTiming(sk.athlete, position, this.rng);
     sk.series = {
       position, manual: sk.isPlayer, hits: [false, false, false, false, false], shots: [], spares: this.def.spares ?? 0,
@@ -400,7 +400,7 @@ export class Race {
     this.emit('finish', sk);
     if (!sk.team) return;
     const t = sk.team;
-    if (sk.leg + 1 < this.def.legs) this.#addLeg(t, sk.leg + 1, { dist: 0, d: clamp(sk.d, -2, 2) });
+    if (sk.leg + 1 < this.def.legs) this.#addLeg(t, sk.leg + 1, { dist: 4, d: clamp(sk.d, -2, 2) });
     else t.done = this.time;
   }
 
@@ -416,7 +416,7 @@ export class Race {
       if (p === 'loop') return gate + shot + exit * 0.5 - sk.penaltyLeft;
       if (p === 'out') return gate + shot + exit * (0.7 + 0.3 * Math.min(1, u));
       const wrong = this.def.timePenalty ? 0 : Math.max(0, Math.min(5, sk.series.shots.length) - sk.series.hits.filter(Boolean).length);
-      return gate + shot + exit * (p === 'in' ? 0.3 * u : 0.3) - wrong * this.penalty.length;
+      return gate + shot + exit * (p === 'in' ? 0.3 * u : 0.3) - (p === 'in' ? this.stand.fork * (1 - u) : 0) - wrong * this.penalty.length;
     }
     return sk.leg * legLength + shot + sk.dist;
   }

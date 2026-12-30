@@ -7,7 +7,7 @@ const STEP = 2; // Meter zwischen zwei Stützpunkten
  * Physik (Steigung, Krümmung) und Geometrie (x, y, z) liegen in gleich weit entfernten Stützpunkten.
  */
 export class Track {
-  constructor({ name, segments, scale = 1, halfWidth = 3.4, kind = 'main' }) {
+  constructor({ name, segments, scale = 1, halfWidth = 3.4, kind = 'main', flat = 0 }) {
     this.name = name;
     this.kind = kind;
     this.halfWidth = halfWidth;
@@ -27,11 +27,31 @@ export class Track {
     }
     grade = smooth(grade, 5);
     curve = smooth(curve, 3);
-    const mean = grade.reduce((a, b) => a + b, 0) / n; // Runde muss auf gleicher Höhe enden
-    for (let j = 0; j < n; j++) grade[j] -= mean;
+    // Runde muss auf gleicher Höhe enden; das Stadion (flat Meter vor und nach der Linie) bleibt eben
+    const level = (j) => { const s = j * this.step; return s < flat || s > this.length - flat; };
+    let sum = 0, hilly = 0;
+    for (let j = 0; j < n; j++) if (flat && level(j)) grade[j] = 0; else { sum += grade[j]; hilly++; }
+    for (let j = 0; j < n; j++) if (!(flat && level(j))) grade[j] -= sum / hilly;
     this.grade = grade;
     this.curve = curve;
+    if (flat) this.#closeExactly((j) => j * this.step < segs[0].len + 6 || j * this.step > this.length - segs.at(-1).len - 6);
     this.#layout();
+  }
+
+  /** Restfehler der geglätteten Runde als hauchdünne Zusatzkrümmung außerhalb des Stadions verteilen. */
+  #closeExactly(level) {
+    const { n, step, curve } = this;
+    for (let round = 0; round < 6; round++) {
+      let h = 0, x = 0, z = 0;
+      const X = [], Z = [];
+      for (let j = 0; j < n; j++) { X.push(x); Z.push(z); h += curve[j] * step; x += Math.sin(h) * step; z += Math.cos(h) * step; }
+      const err = [x, z, (h - 2 * Math.PI) * 40], free = [];
+      if (Math.hypot(...err) < 1e-3) return;
+      // Eine kleine Drehung bei j schwenkt den ganzen Rest der Runde um diesen Punkt
+      for (let j = 0; j < n; j++) if (!level(j)) free.push([j, (z - Z[j]) * step, -(x - X[j]) * step, 40 * step]);
+      const l = solve3([0, 1, 2].map((r) => [0, 1, 2].map((c) => free.reduce((s, f) => s + f[r + 1] * f[c + 1], r === c ? 1e-9 : 0)).concat(-err[r])));
+      for (const f of free) curve[f[0]] += f[1] * l[0] + f[2] * l[1] + f[3] * l[2];
+    }
   }
 
   #layout() {
@@ -88,6 +108,17 @@ export class Track {
   }
 }
 
+/** Gauß-Verfahren für drei Gleichungen, A mit rechter Seite als vierter Spalte. */
+function solve3(A) {
+  for (let i = 0; i < 3; i++) {
+    let p = i;
+    for (let r = i; r < 3; r++) if (Math.abs(A[r][i]) > Math.abs(A[p][i])) p = r;
+    [A[i], A[p]] = [A[p], A[i]];
+    for (let r = 0; r < 3; r++) if (r !== i) { const f = A[r][i] / A[i][i]; for (let c = i; c < 4; c++) A[r][c] -= f * A[i][c]; }
+  }
+  return A.map((row, i) => row[3] / row[i]);
+}
+
 function smooth(arr, radius) {
   const n = arr.length, out = new Float32Array(n);
   for (let i = 0; i < n; i++) {
@@ -98,22 +129,71 @@ function smooth(arr, radius) {
   return out;
 }
 
-/** Hauptstrecke eines Ortes. Am Ende liegt immer eine gerade Zielgerade ins Stadion. */
+/** Hauptstrecke eines Ortes. Die Runde schließt sich exakt, Start und Ziel liegen auf einer langen Geraden im Stadion. */
+const courses = new Map();
 export function courseTrack(venue, scale = 1) {
-  const all = [...venue.segments, [45, 0, 0]], last = all.length - 1;
-  // Kurze Runden sparen an Geraden und Anstiegen, nicht an den Kurvenradien und am Stadion
-  const least = (turn, i) => (scale >= 1 ? 0 : i === 0 ? 55 : i === last ? 24 : Math.abs(turn) * 0.34);
-  return new Track({ name: venue.name, segments: all.map(([len, grade, turn], i) => [Math.max(len * scale, least(turn, i)), grade, turn]) });
+  const key = venue.name + scale;
+  if (!courses.has(key)) {
+    const all = [...venue.segments, [45, 0, 0]], last = all.length - 1, tight = scale < 0.3;
+    // Kurze Runden sparen an Geraden und Anstiegen, nicht an den Kurvenradien und am Stadion
+    const segs = all.map(([len, grade, turn], i) => {
+      const min = i === 0 ? (tight ? 58 : 72) : i === last ? (tight ? 36 : 52) : Math.max(6, Math.abs(turn) * 0.34);
+      return { len: Math.max(len * scale, min), min, grade, turn: (turn * Math.PI) / 180 };
+    });
+    closeLoop(segs);
+    courses.set(key, new Track({ name: venue.name, segments: segs.map((s) => [s.len, s.grade, (s.turn * 180) / Math.PI]), flat: tight ? 34 : 50 }));
+  }
+  return courses.get(key);
 }
 
-/** Lage von Schießstand und Strafrunde neben der Stadiongeraden. s = Meter nach der Ziellinie, d = seitlich (links negativ). */
+/** Ändert Längen und Winkel so wenig wie möglich, bis die Runde genau am Anfang endet. */
+function closeLoop(segs) {
+  const n = segs.length;
+  const end = () => {
+    let h = 0, x = 0, z = 0;
+    for (const { len, turn } of segs) {
+      const m = Math.max(1, Math.round(len));
+      for (let k = 0; k < m; k++) { h += turn / m / 2; x += (Math.sin(h) * len) / m; z += (Math.cos(h) * len) / m; h += turn / m / 2; }
+    }
+    return [x, z, (h - 2 * Math.PI) * 40];
+  };
+  for (let round = 0; round < 60; round++) {
+    const err = end();
+    if (Math.hypot(...err) < 1e-3) return;
+    const knobs = [];
+    for (let i = 1; i < n - 1; i++) for (const key of ['len', 'turn']) { // Stadiongeraden bleiben unangetastet
+      const s = segs[i], w = key === 'len' ? s.len * 0.05 + 0.5 : Math.abs(s.turn) > 0.02 ? 0.02 + Math.abs(s.turn) * 0.05 : 0;
+      if (!w) continue;
+      const old = s[key], d = key === 'len' ? 0.01 : 0.001;
+      s[key] += d;
+      const now = end();
+      s[key] = old;
+      knobs.push({ s, key, w: w * w, j: now.map((v, k) => (v - err[k]) / d) });
+    }
+    const A = [0, 1, 2].map((r) => [0, 1, 2].map((c) => knobs.reduce((sum, k) => sum + k.j[r] * k.j[c] * k.w, r === c ? 1e-9 : 0)).concat(-err[r]));
+    const l = solve3(A);
+    for (const { s, key, w, j } of knobs) {
+      s[key] += 0.7 * w * (j[0] * l[0] + j[1] * l[1] + j[2] * l[2]);
+      if (key === 'len') s.len = Math.max(s.len, s.min);
+    }
+  }
+}
+
+/**
+ * Stadion neben der Geraden, s = Meter nach der Ziellinie, d = seitlich (links negativ).
+ * Wie im echten Weltcup teilt sich die Strecke vor dem Ziel: rechts die Zielgerade, links die Spur zum Schießstand.
+ * Dahinter liegt die Strafrunde, und beide Wege münden bei `exit` wieder in die Strecke.
+ */
 export function standLayout(track, penalty) {
-  const straight = (dir) => { let s = 0; while (s < 200 && Math.abs(track.curveAt(dir * s)) < 1 / 260) s++; return s; };
-  const ahead = Math.max(40, straight(1)), back = Math.max(20, straight(-1)), hw = track.halfWidth;
-  const L = penalty.length, r = (0.3 * L) / Math.PI, gap = 1.7, first = 8;
-  const lanes = Math.max(12, Math.min(26, Math.floor((ahead * 0.72 - first) / gap)));
-  const mat = -(hw + 6.5), loop = { s: first + lanes * gap + r + 1, d: -(hw + 6.5 + 2 * r), straight: 0.2 * L, r };
-  return { ahead, back, aisle: mat + 2.8, lastS: first + lanes * gap, lanes, gap, first, laneS: (i) => first + (i + 0.5) * gap, mat, targets: mat - 34, loop, exit: loop.s + loop.straight + r };
+  const straight = (dir) => { let s = 0; while (s < 200 && Math.abs(track.curveAt(dir * s)) < 1 / 400) s++; return s; };
+  const ahead = straight(1), back = straight(-1), hw = track.halfWidth, gap = 1.6, first = 7;
+  const lanes = Math.max(12, Math.min(30, Math.floor((ahead - 22 - first) / gap)));
+  const lastS = first + lanes * gap, mat = -(hw + 7.5), aisle = mat + 3;
+  return {
+    ahead, back, lanes, gap, first, lastS, laneS: (i) => first + (i + 0.5) * gap, mat, aisle, targets: mat - 36,
+    fork: Math.min(24, back - 4), start: 32, exit: lastS + 17,
+    loop: { s: lastS + 7, d: aisle - 1.2, straight: penalty.straight, r: penalty.radius },
+  };
 }
 
 /** Weiche Fahrlinie durch Punkte [s, d], an jedem Punkt in Laufrichtung. */
@@ -135,6 +215,9 @@ export function glidePath(...stops) {
   } };
 }
 
+/** Strafrunde: Oval, links herum. Die Gerade neben der Strecke ist Ein- und Ausfahrt. */
 export function penaltyTrack(length) {
-  return new Track({ name: 'Strafrunde', kind: 'penalty', halfWidth: 2.6, segments: [[length * 0.2, 0, 0], [length * 0.3, 0, 180], [length * 0.2, 0, 0], [length * 0.3, 0, 180]] });
+  const straight = length * 0.17, arc = length * 0.33;
+  const t = new Track({ name: 'Strafrunde', kind: 'penalty', halfWidth: 2, segments: [[straight, 0, 0], [arc, 0, -180], [straight, 0, 0], [arc, 0, -180]] });
+  return Object.assign(t, { straight, radius: arc / Math.PI });
 }

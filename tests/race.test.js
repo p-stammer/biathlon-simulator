@@ -79,3 +79,24 @@ test('Schießstand: jeder fährt zur Matte, schießt und kommt ohne Sprung zurü
   assert.ok(r.finished);
   assert.equal(visits, 30 * 4);
 });
+
+test('Jede Runde schließt sich, und nichts führt durch das Stadion', async () => {
+  const { VENUES } = await import('../src/data/venues.js');
+  const { courseTrack, penaltyTrack, standLayout } = await import('../src/core/track.js');
+  const { LENGTHS } = await import('../src/core/race.js');
+  for (const { scale, penalty } of Object.values(LENGTHS)) for (const key in VENUES) {
+    const t = courseTrack(VENUES[key], scale), s = standLayout(t, penaltyTrack(penalty)), name = `${key} ${scale}`;
+    let h = 0, x = 0, z = 0;
+    for (let j = 0; j < t.n; j++) { h += t.curve[j] * t.step; x += Math.sin(h) * t.step; z += Math.cos(h) * t.step; }
+    assert.ok(Math.hypot(x, z) < 0.05 && Math.abs(h - 2 * Math.PI) < 1e-3, `${name}: offen`);
+    assert.ok(s.exit < s.ahead - 1 && s.fork < s.back, `${name}: Gerade zu kurz`);
+    for (let q = s.ahead + 14; q < t.length - s.back - 14; q += 2) { // Tribüne rechts, Schießstand links
+      const p = t.pos(q);
+      assert.ok(!(p.x > s.targets - 4 && p.x < 20 && p.z > -s.back && p.z < s.ahead - 6), `${name}: Strecke im Stadion bei ${q | 0}`);
+    }
+    for (let a = 0; a < t.length; a += 6) for (let b = a + 60; b < t.length - 60 + Math.min(0, a); b += 6) {
+      const p = t.pos(a), q = t.pos(b);
+      assert.ok(Math.hypot(p.x - q.x, p.z - q.z) > 14, `${name}: Strecke zu nah bei ${a} und ${b}`);
+    }
+  }
+});
