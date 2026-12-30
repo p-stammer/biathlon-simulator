@@ -17,9 +17,18 @@ jobs:
         with:
           node-version: 22
       - run: npm test
-  deploy:
-    needs: test
+  # Paket und Veröffentlichung getrennt, damit sich ein Fehlversuch einzeln wiederholen lässt
+  package:
     if: github.event_name != 'pull_request' && github.ref_name == 'main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: mkdir site && cp -r index.html manifest.webmanifest sw.js icons src vendor site/
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+  deploy:
+    needs: [test, package]
     runs-on: ubuntu-latest
     permissions:
       pages: write
@@ -28,11 +37,5 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - uses: actions/checkout@v4
-      - run: mkdir site && cp -r index.html manifest.webmanifest sw.js icons src vendor site/
-      - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v3
-        with:
-          path: site
       - id: deployment
         uses: actions/deploy-pages@v4
