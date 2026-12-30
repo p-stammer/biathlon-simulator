@@ -1,0 +1,78 @@
+import { clamp } from './rng.js';
+
+// Alle Fähigkeiten gehen von 0 bis 99. `pool` legt fest, welcher Trainingsschwerpunkt sie verbessert.
+export const ATTRS = [
+  { key: 'prone', name: 'Liegendschießen', short: 'LIE', pool: 'shooting', weight: 0.16, info: 'Ruhigeres Visier im Liegendanschlag' },
+  { key: 'standing', name: 'Stehendschießen', short: 'STE', pool: 'shooting', weight: 0.16, info: 'Ruhigeres Visier im Stehendanschlag' },
+  { key: 'endurance', name: 'Ausdauer', short: 'AUS', pool: 'fitness', weight: 0.29, info: 'Höheres Dauertempo, Energie hält länger' },
+  { key: 'sprint', name: 'Sprint', short: 'SPR', pool: 'fitness', weight: 0.12, info: 'Mehr Spitzenleistung und größerer Energiespeicher' },
+  { key: 'handling', name: 'Ski-Handling', short: 'SKI', pool: 'technique', weight: 0.09, info: 'Schnellere Kurven, sichere Abfahrten, etwas effizienter' },
+  { key: 'shootSpeed', name: 'Schießtempo', short: 'TEM', pool: 'shooting', weight: 0.06, info: 'Schneller im Anschlag, schneller nachgeladen' },
+  { key: 'recovery', name: 'Regeneration', short: 'REG', pool: 'technique', weight: 0.06, info: 'Puls sinkt schneller, Energie und Frische kommen eher zurück' },
+  { key: 'nerves', name: 'Nervenstärke', short: 'NER', pool: 'shooting', weight: 0.06, info: 'Weniger Zittern, wenn es um viel geht' },
+];
+
+export const POOLS = {
+  fitness: 'Kondition',
+  shooting: 'Schießen',
+  technique: 'Technik & Regeneration',
+};
+
+export const CLASSES = {
+  talent: { name: 'Junges Talent', age: 20, points: 120, cap: 75, dev: 1.6, info: 'Wenige Punkte, entwickelt sich aber am schnellsten.' },
+  pro: { name: 'Routinier', age: 25, points: 205, cap: 84, dev: 1.0, info: 'Solide im Weltcup, noch Luft nach oben.' },
+  star: { name: 'Weltstar', age: 28, points: 300, cap: 94, dev: 0.6, info: 'Siegfähig ab dem ersten Rennen, kaum noch Entwicklung.' },
+};
+export const BASE_RATING = 45;
+
+export function overall(skills) {
+  return ATTRS.reduce((sum, a) => sum + a.weight * skills[a.key], 0);
+}
+
+/** Entwicklungsfaktor nach Alter: jung lernt schnell, ab Mitte 30 kaum noch. */
+export function devFactor(age) {
+  return clamp(1.6 - (age - 20) * 0.12, 0.25, 1.6);
+}
+
+/** Kosten, um eine Fähigkeit um einen Punkt zu erhöhen. */
+export function pointCost(value) {
+  if (value >= 99) return Infinity;
+  if (value >= 90) return 5;
+  if (value >= 80) return 3;
+  if (value >= 70) return 2;
+  return 1;
+}
+
+/**
+ * Übersetzt Fähigkeiten und Körperbau in physikalische Größen.
+ * Schwer: mehr Gesamtleistung und besseres Gleiten. Leicht: mehr Leistung pro Kilo am Berg.
+ */
+export function derive(athlete, { fatigue = 0, wax = 0, cpFactor = 1 } = {}) {
+  const k = athlete.skills;
+  const m = athlete.weight;
+  const h = athlete.height / 100;
+  const ref = athlete.gender === 'f' ? 0.87 : 1;
+  const rel = m / 75;
+  const technique = 1 + 0.0004 * (k.handling - 75);
+  const cp = 300 * ref * rel ** 0.82 * (1 + 0.0042 * (k.endurance - 80)) * (1 - 0.0007 * fatigue) * cpFactor;
+  return {
+    mass: m + 6, // Ski, Stöcke und Gewehr
+    cp: cp * technique,
+    maxRatio: 1.5 + 0.0045 * (k.sprint - 50) + 0.004 * (75 - m) * 0.5,
+    maxForce: 185 * rel ** 0.6 * (1 + 0.004 * (k.sprint - 70)),
+    tank: (9500 + 60 * (k.sprint - 50) + 30 * (k.endurance - 50)) * ref * rel ** 0.6 * (1 - 0.0015 * fatigue),
+    recover: 0.5 + 0.0035 * k.recovery,
+    cda: 0.56 * (h / 1.8) ** 0.7 * rel ** 0.35,
+    mu: 0.03 * (1 - 0.018 * wax),
+    grip: 3.9 + 0.026 * k.handling,
+    steer: 1.9 + 0.011 * k.handling,
+    wear: 1.25 - 0.006 * k.endurance,
+  };
+}
+
+/** Körperprofil für die Anzeige: -1 = klarer Bergtyp, +1 = klarer Gleittyp. */
+export function bodyProfile(weight, height, gender) {
+  const mid = gender === 'f' ? 61 : 76;
+  const bmi = weight / (height / 100) ** 2;
+  return clamp((weight - mid) / 14 + (bmi - 22.8) * 0.06, -1, 1);
+}
