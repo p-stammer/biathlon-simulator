@@ -132,12 +132,16 @@ let rifle = null;
 const POSES = {
   stand: () => [0, 0.9, 0, 0.12, 0.33, 0.98, -0.24, 0.13, 0, 0, -0.06, 0.05, -1, 0.12],
   skate(k, t) {
-    const s = Math.sin(t), load = Math.max(0, k * s), free = Math.max(0, -k * s), beat = Math.cos(t * 2), up = (beat + 1) / 2;
+    const s = Math.sin(t), load = (1 + k * s) / 2, free = 1 - load, lift = free * free;
+    // Ein Stockeinsatz je Zyklus: Die Arme pendeln auf einem Bogen um die Schulter, vorne gebeugt, hinten gestreckt
+    const c = Math.cos(t + 0.35 + 0.3 * Math.sin(t + 0.35)), up = (1 + c) / 2;
+    const lean = 0.42 + 0.2 * (1 - up), swing = 0.1 + 0.95 * c, reach = 0.43 + 0.09 * (1 - up);
+    const sy = 0.88 + 0.445 * Math.cos(lean), sz = 0.04 - 0.445 * Math.sin(lean);
     return [
-      s * 0.13, 0.83 + 0.05 * up, 0.04, 0.36 + 0.34 * (1 - up),
-      0.27 + 0.1 * (1 - up), 0.84 + 0.5 * up, 0.24 - 0.74 * up,
-      0.12 + 0.2 * free + 0.1 * load * (1 - up), 0.14 * free, 0.3 * free - 0.16 * load, -0.3,
-      0.12, -1 + 0.45 * (1 - up), 0.3 + 0.75 * (1 - up),
+      s * 0.12, 0.84 + 0.025 * Math.cos(t * 2), 0.04, lean,
+      0.25 + 0.05 * (1 - up), sy - Math.cos(swing) * reach, sz - Math.sin(swing) * reach,
+      0.13 + 0.17 * free, 0.13 * lift, 0.26 * free - 0.12 * load, -0.3,
+      0.1, -1 + 0.4 * (1 - up), 0.28 + 0.7 * (1 - up),
     ];
   },
   tuck: () => [0, 0.55, 0.2, 1.2, 0.085, 0.7, -0.6, 0.12, 0, 0, 0, 0.1, 0.1, 1],
@@ -188,7 +192,7 @@ export class SkierModel {
     this.chest = new THREE.Mesh(new THREE.PlaneGeometry(0.2, 0.2));
     this.chest.position.set(0, 0.3, -0.142); this.chest.rotation.set(0.03, Math.PI, 0);
     this.torso.add(this.bib, this.chest);
-    this.w = { stand: 1 }; this.stride = 0; this.lie = 0;
+    this.w = { stand: 1 }; this.stride = 0; this.lie = 0; this.effort = 0.8; this.vd = 0;
     scene.add(this.group);
   }
 
@@ -212,15 +216,19 @@ export class SkierModel {
 
   /** Haltung aus dem Rennzustand. `force` erzwingt eine Haltung, z. B. am Schießstand oder im Ziel. */
   pose(sk, dt, force) {
-    const want = force ?? (sk.state === 'fallen' || sk.state === 'waiting' ? 'stand' : sk.braking || sk.ctl?.brake > 0 ? 'plow' : sk.pushing ? 'push' : sk.tuck || sk.ratio < 0.05 ? 'tuck' : 'skate');
-    const rate = dt > 0 ? 1 - Math.exp(-dt * 7) : 1;
+    let want = force ?? (sk.state === 'fallen' || sk.state === 'waiting' ? 'stand' : sk.braking || sk.ctl?.brake > 0.2 ? 'plow' : sk.pushing ? 'push' : sk.tuck || sk.ratio < 0.05 ? 'tuck' : 'skate');
+    // Kurze Wechsel der Haltung ignorieren, sonst zucken Arme und Beine
+    if (dt > 0 && !force && want !== this.want && sk.state === 'ski') { this.since = (this.since ?? 0) + dt; if (this.since < 0.22) want = this.want ?? want; else this.since = 0; } else this.since = 0;
+    this.want = want;
+    const rate = dt > 0 ? 1 - Math.exp(-dt * 6) : 1;
     this.w[want] ??= 0;
     for (const n in this.w) {
       this.w[n] += ((n === want ? 1 : 0) - this.w[n]) * rate;
       if (this.w[n] < 0.004 && n !== want) delete this.w[n];
     }
     this.lie += ((sk.state === 'fallen' ? 1 : 0) - this.lie) * Math.min(1, dt * 9);
-    this.stride += dt * (3 + Math.min(sk.ratio, 2) * 2);
+    this.effort = dt > 0 ? this.effort + (Math.min(sk.ratio, 2) - this.effort) * Math.min(1, dt * 2.5) : sk.ratio;
+    this.stride += dt * (3.1 + this.effort * 1.9);
     const t = this.stride + sk.phase, broad = this.broad ?? 1;
     const sum = Object.values(this.w).reduce((x, y) => x + y, 0);
     const mix = this.sides.map(({ k }) => {
@@ -229,7 +237,9 @@ export class SkierModel {
       return out;
     });
     const [px, py, pz, lean] = mix[0];
-    const sway = -px * 0.55 - sk.vd * 0.05, twist = px * 0.7;
+    this.vd += (sk.vd - this.vd) * (dt > 0 ? Math.min(1, dt * 5) : 1);
+    const skating = (this.w.skate ?? 0) / sum, lying = (this.w.prone ?? 0) / sum;
+    const sway = -px * 0.55 - this.vd * 0.05, twist = px * 0.7;
     this.pelvis.position.set(px, py, pz); this.pelvis.rotation.set(-lean * 0.35, 0, sway * 0.4);
     this.torso.position.set(px, py + 0.03, pz); this.torso.rotation.set(-lean, twist, sway, 'YXZ');
     this.torso.scale.set(broad, 1, broad);
@@ -241,14 +251,17 @@ export class SkierModel {
       const { k } = s, p = mix[i];
       // Bein
       a.set(px + k * 0.092 * broad, py - 0.04, pz);
-      const foot = shoulder.set(p[7] * k + (want === 'skate' ? px * 0.55 : 0), p[8] + 0.17, p[9] + 0.03);
+      const foot = shoulder.set(p[7] * k + skating * px * 0.55, p[8] + 0.17, p[9] + 0.03);
       const end = limb(s.thigh, s.shin, a, foot, THIGH, SHIN, V0.set(k * 0.18, 0, -1), FORWARD);
       s.thigh.scale.set(broad, 1, broad); s.shin.scale.set(broad, 1, broad);
       s.ski.position.set(end.x, end.y - 0.17, end.z - 0.03);
-      s.ski.rotation.set(p[8] * 0.7, k * p[10], (this.w.prone ?? 0) > 0.5 ? k * 1.2 : 0);
+      s.ski.rotation.set(p[8] * 0.7, k * p[10], lying * k * 1.2);
       // Arm und Stock
       a.set(k * 0.195, SPINE - 0.055, 0).applyMatrix4(this.torso.matrix);
-      const hand = limb(s.upper, s.fore, a, shoulder.set(p[4] * k, p[5], p[6]), UPPER, FORE, V0.set(k * 0.8, -0.7, 0.55), FORWARD);
+      shoulder.set(p[4] * k, p[5], p[6]);
+      // Der Ellbogen zeigt immer senkrecht zum Arm nach hinten unten, so springt er nie um
+      dir.subVectors(shoulder, a).normalize();
+      const hand = limb(s.upper, s.fore, a, shoulder, UPPER, FORE, V0.set(k * 0.4, dir.z, -dir.y), FORWARD);
       s.pole.visible = !shooting;
       if (!shooting) along(s.pole, V1.copy(hand), V2.set(hand.x + p[11] * k, hand.y + p[12], hand.z + p[13]), FORWARD);
     }

@@ -99,7 +99,41 @@ function smooth(arr, radius) {
 }
 
 /** Hauptstrecke eines Ortes. Am Ende liegt immer eine gerade Zielgerade ins Stadion. */
-export const courseTrack = (venue, scale = 1) => new Track({ name: venue.name, segments: [...venue.segments, [45, 0, 0]], scale });
+export function courseTrack(venue, scale = 1) {
+  const all = [...venue.segments, [45, 0, 0]], last = all.length - 1;
+  // Kurze Runden sparen an Geraden und Anstiegen, nicht an den Kurvenradien und am Stadion
+  const least = (turn, i) => (scale >= 1 ? 0 : i === 0 ? 55 : i === last ? 24 : Math.abs(turn) * 0.34);
+  return new Track({ name: venue.name, segments: all.map(([len, grade, turn], i) => [Math.max(len * scale, least(turn, i)), grade, turn]) });
+}
+
+/** Lage von Schießstand und Strafrunde neben der Stadiongeraden. s = Meter nach der Ziellinie, d = seitlich (links negativ). */
+export function standLayout(track, penalty) {
+  const straight = (dir) => { let s = 0; while (s < 200 && Math.abs(track.curveAt(dir * s)) < 1 / 260) s++; return s; };
+  const ahead = Math.max(40, straight(1)), back = Math.max(20, straight(-1)), hw = track.halfWidth;
+  const L = penalty.length, r = (0.3 * L) / Math.PI, gap = 1.7, first = 8;
+  const lanes = Math.max(12, Math.min(26, Math.floor((ahead * 0.72 - first) / gap)));
+  const mat = -(hw + 6.5), loop = { s: first + lanes * gap + r + 1, d: -(hw + 6.5 + 2 * r), straight: 0.2 * L, r };
+  return { ahead, back, aisle: mat + 2.8, lastS: first + lanes * gap, lanes, gap, first, laneS: (i) => first + (i + 0.5) * gap, mat, targets: mat - 34, loop, exit: loop.s + loop.straight + r };
+}
+
+/** Weiche Fahrlinie durch Punkte [s, d], an jedem Punkt in Laufrichtung. */
+export function glidePath(...stops) {
+  const pts = [stops[0]], len = [0];
+  for (let k = 1; k < stops.length; k++) {
+    const a = stops[k - 1], b = stops[k], pull = Math.max(1.5, Math.min(14, (b[0] - a[0]) * 0.55));
+    for (let i = 1; i <= 12; i++) {
+      const t = i / 12, q = 1 - t, w = [q ** 3, 3 * q * q * t, 3 * q * t * t, t ** 3], n = pts.length;
+      pts.push([w[0] * a[0] + w[1] * (a[0] + pull) + w[2] * (b[0] - pull) + w[3] * b[0], (w[0] + w[1]) * a[1] + (w[2] + w[3]) * b[1]]);
+      len.push(len[n - 1] + Math.hypot(pts[n][0] - pts[n - 1][0], pts[n][1] - pts[n - 1][1]));
+    }
+  }
+  const last = pts.length - 1;
+  return { length: len[last], at(x) {
+    let i = 1; while (i < last && len[i] < x) i++;
+    const f = Math.max(0, Math.min(1, (x - len[i - 1]) / (len[i] - len[i - 1] || 1))), p = pts[i - 1], q = pts[i];
+    return { s: p[0] + (q[0] - p[0]) * f, d: p[1] + (q[1] - p[1]) * f, h: Math.atan2(q[1] - p[1], q[0] - p[0]) };
+  } };
+}
 
 export function penaltyTrack(length) {
   return new Track({ name: 'Strafrunde', kind: 'penalty', halfWidth: 2.6, segments: [[length * 0.2, 0, 0], [length * 0.3, 0, 180], [length * 0.2, 0, 0], [length * 0.3, 0, 180]] });

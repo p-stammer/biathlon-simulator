@@ -13,7 +13,7 @@ const HTML = `
   <div class="top"><div><b data-h="rank"></b><span data-h="gap"></span></div>
     <div class="right"><b data-h="speed"></b><span data-h="lap"></span><span data-h="shots" class="dots"></span></div></div>
   <canvas class="map" width="288" height="384" aria-hidden="true"></canvas>
-  <div class="chips"><span data-h="lead" class="chip" hidden></span><span data-h="draft" class="chip" hidden>Windschatten</span><span data-h="corner" class="chip warn" hidden></span></div>
+  <div class="chips"><span data-h="lead" class="chip" hidden></span><span data-h="draft" class="chip" hidden><b>Windschatten</b><i><em></em></i></span><span data-h="corner" class="chip warn" hidden></span><span data-h="near" class="chip dark" hidden></span></div>
   <div class="toast" data-h="toast" role="status"></div>
   <div class="board" data-h="board" hidden></div>
   <div class="steer" data-h="steer"><i></i><span>Lenken: seitlich ziehen</span></div>
@@ -21,6 +21,7 @@ const HTML = `
   <div class="tempo" data-h="tempo" role="slider" tabindex="0" aria-label="Tempo" aria-valuemin="0" aria-valuemax="100"><em class="base"></em><i></i>
     <span style="bottom:88%">Sprint</span><span style="bottom:60%">Hart</span><span style="bottom:34%">Locker</span><span style="bottom:15%">Hocke</span><span style="bottom:2%">Bremse</span></div>
   <div class="energy"><i data-h="cap"></i><i data-h="energy"></i><span data-h="etext"></span></div>
+  <div class="pulse" data-h="pulse"><i></i><b></b><span>Puls</span></div>
   <button class="quit" data-h="pause" aria-label="Pause">II</button>
 </div>
 <div class="shoot" hidden><canvas></canvas><button class="trigger">Abzug</button><div class="ticker"></div></div>
@@ -164,9 +165,10 @@ export class RaceView {
       if (this.range && e.type === 'range-out' && e.sk !== me && this.#rival(e.sk, me)) this.#ticker(`${fullName(e.sk.athlete)} geht mit ${e.misses === 0 ? 'null Fehlern' : e.misses === 1 ? '1 Fehler' : `${e.misses} Fehlern`} raus`);
       if (e.sk !== me) continue;
       if (e.type === 'start') this.#toast('Los geht’s!');
-      if (e.type === 'fall') this.#toast('Gestürzt! Gleich geht es weiter.', 'bad');
+      if (e.type === 'fall') this.#toast('Aus der Kurve geflogen!', 'bad');
       if (e.type === 'split') { this.board = { cp: e.split.cp, until: race.time + (e.split.cp.label.startsWith('Nach') ? 8 : 5) }; this.boardAt = 0; }
       if (e.type === 'split' && !race.massed) this.#toast(`${e.split.rank}. Zwischenzeit ${e.split.rank === 1 ? formatTime(e.split.net) : formatGap(e.split.gap)}`, e.split.rank <= 10 ? 'good' : '');
+      if (e.type === 'range-approach') this.#toast(`Schießstand: Bahn ${me.lane + 1}, ${me.series.position === 'prone' ? 'liegend' : 'stehend'}`);
       if (e.type === 'range-in') this.#openRange(me);
       if (e.type === 'range-out') {
         this.#closeRange();
@@ -214,20 +216,26 @@ export class RaceView {
       set(h.rank, me.lastSplit ? `${me.lastSplit.rank}.` : '–');
       set(h.gap, formatTime(Math.max(0, race.time - me.startTime + me.timePenalty) * (me.state === 'done' ? 0 : 1) + (me.net ?? 0) * (me.state === 'done' ? 1 : 0)));
     }
-    set(h.speed, `${Math.round(me.state === 'ski' ? me.v * 3.6 : 0)} km/h`);
-    set(h.lap, me.track.kind === 'penalty' ? 'Strafrunde' : `Runde ${Math.min(me.lap + 1, race.def.laps)}/${race.def.laps}`);
+    set(h.speed, `${Math.round(me.state === 'ski' || me.state === 'range' ? me.v * 3.6 : 0)} km/h`);
+    set(h.lap, me.track.kind === 'penalty' ? 'Strafrunde' : me.state === 'range' ? 'Schießstand' : `Runde ${Math.min(me.lap + 1, race.def.laps)}/${race.def.laps}`);
     set(h.shots, me.shoots.length ? `Fehler ${me.shoots.map((s) => s.misses).join(' ')}` : '');
     h.energy.style.width = `${me.energy}%`;
     h.energy.className = me.blown ? 'empty' : me.energy < 20 ? 'low' : '';
     h.cap.style.width = `${me.cap}%`;
     set(h.etext, me.blown ? 'Eingebrochen, kurz rausnehmen' : 'Energie');
-    h.draft.hidden = me.draft < 0.1 || me.state !== 'ski';
-    if (!h.draft.hidden) set(h.draft, `Windschatten ${Math.round(me.draft * 100)} %`);
+    h.draft.hidden = me.draft < 0.04 || me.state !== 'ski';
+    h.draft.querySelector('em').style.width = `${Math.min(100, me.draft * 250)}%`;
+    set(h.pulse.querySelector('b'), `${Math.round(me.pulse)}`);
+    h.pulse.dataset.zone = me.pulse < 145 ? 'low' : me.pulse < 168 ? 'mid' : 'high';
+    h.pulse.querySelector('i').style.animationDuration = `${(60 / me.pulse).toFixed(2)}s`;
     let limit = 99;
     for (let x = 0; x < me.v * 2.5; x += 4) limit = Math.min(limit, Math.sqrt(cornerLimit(me.track, me.dist + x, me.phys.grip) ** 2 + 2 * 2.2 * x));
-    const danger = me.state === 'ski' && (me.v > limit || me.risk > 0.05);
+    const danger = me.state === 'ski' && me.track === race.track && (me.v > limit || me.risk > 0);
     h.corner.hidden = !danger;
-    if (danger) { set(h.corner, me.risk > 0.05 ? 'Du rutschst! Bremsen!' : 'Kurve: Tempo raus'); h.corner.classList.toggle('hot', me.risk > 0.05); }
+    if (danger) { set(h.corner, me.risk > 0 ? 'Du rutschst nach außen!' : 'Kurve: Tempo raus'); h.corner.classList.toggle('hot', me.risk > 0); }
+    const toRange = me.lap < race.def.laps - 1 && me.state === 'ski' && me.track === race.track ? (me.lap + 1) * race.track.length - me.dist : 1e9;
+    h.near.hidden = toRange > 130;
+    if (!h.near.hidden) set(h.near, `Schießstand in ${Math.ceil(toRange / 10) * 10} m`);
     const lead = me.leadGap;
     h.lead.hidden = !lead || lead.gap > 18 || me.state !== 'ski';
     if (!h.lead.hidden) set(h.lead, `${lead.sk.athlete.last} (${lead.sk.athlete.nation})`);
@@ -247,7 +255,7 @@ export class RaceView {
   /** Zwischenstand: die ersten drei und die Plätze um dich herum. Neue Zeiten rücken live nach. */
   #board(me) {
     const { board, race } = this, el = this.h.board;
-    el.hidden = !board || race.time > board.until || me.state === 'range';
+    el.hidden = !board || race.time > board.until || !!this.range;
     this.root.classList.toggle('boarded', !el.hidden);
     if (el.hidden || race.time < this.boardAt) return;
     this.boardAt = race.time + 0.3;

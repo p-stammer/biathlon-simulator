@@ -16,8 +16,8 @@ export function outline(track, w, h, pad) {
 export const slopeColor = (g) => (g > 0.045 ? '#d6173a' : g < -0.045 ? '#0a47c2' : '#10192b');
 
 /** Karte mit Höhenprofil für die Rennvorschau. */
-export function courseMap(key) {
-  const t = courseTrack(VENUES[key]), W = 340, H = 210, pts = outline(t, W, H, 30), f = (n) => n.toFixed(1);
+export function courseMap(key, scale = 1) {
+  const t = courseTrack(VENUES[key], scale), W = 340, H = 210, pts = outline(t, W, H, 30), f = (n) => n.toFixed(1);
   const pieces = (at) => { // gleiche Farbe zusammenfassen
     let out = '', from = 0;
     for (let i = 1; i <= t.n; i++) if (i === t.n || slopeColor(t.grade[i]) !== slopeColor(t.grade[from])) {

@@ -3,7 +3,7 @@ import { derive } from './attributes.js';
 import { BOX_LEN, BOX_WIDTH, draftFactor, stepSkier, updateEnergy } from './physics.js';
 import { makeBrain, think } from './ai.js';
 import { hitChance, shotTiming } from './shooting.js';
-import { courseTrack, penaltyTrack } from './track.js';
+import { courseTrack, glidePath, penaltyTrack, standLayout } from './track.js';
 import { VENUES } from '../data/venues.js';
 
 const P = 'prone', S = 'standing';
@@ -17,9 +17,9 @@ export const FORMATS = {
 
 /** Renndauer: Rundenlänge, Strafrunde, Startabstand und Strafzeit wachsen gemeinsam. */
 export const LENGTHS = {
-  short: { name: 'Kurz', scale: 0.7, penalty: 45, interval: 7, timePenalty: 10 },
-  medium: { name: 'Mittel', scale: 1, penalty: 65, interval: 10, timePenalty: 15 },
-  long: { name: 'Lang', scale: 1.8, penalty: 100, interval: 15, timePenalty: 25 },
+  short: { name: 'Kurz', scale: 0.12, penalty: 40, interval: 5, timePenalty: 8 },
+  medium: { name: 'Mittel', scale: 0.6, penalty: 50, interval: 7, timePenalty: 10 },
+  long: { name: 'Lang', scale: 1.2, penalty: 80, interval: 11, timePenalty: 18 },
 };
 export const DIFFICULTY = {
   easy: { name: 'Leicht', cp: 0.95, shoot: -0.05 },
@@ -29,6 +29,7 @@ export const DIFFICULTY = {
 
 const FALL_TIME = 3.5;
 const THINK_EVERY = 0.2;
+const SLIPPING = { ratio: 0, brake: 0, tuck: false, steer: 0, push: false };
 
 export class Race {
   /**
@@ -46,6 +47,7 @@ export class Race {
     this.venue = VENUES[venue];
     this.track = courseTrack(this.venue, this.cfg.scale);
     this.penalty = penaltyTrack(this.cfg.penalty);
+    this.stand = standLayout(this.track, this.penalty);
     this.total = this.def.laps * this.track.length;
     this.massed = !!this.def.massed;
     this.time = 0;
@@ -77,7 +79,7 @@ export class Race {
     for (let lap = 0; lap < this.def.laps; lap++) {
       this.checkpoints.push({ dist: lap * L + L / 3, label: `Runde ${lap + 1}, Zwischenzeit 1` });
       this.checkpoints.push({ dist: lap * L + (2 * L) / 3, label: `Runde ${lap + 1}, Zwischenzeit 2` });
-      if (lap < this.def.laps - 1) this.checkpoints.push({ dist: (lap + 1) * L + 25, label: `Nach Schießen ${lap + 1}` });
+      if (lap < this.def.laps - 1) this.checkpoints.push({ dist: (lap + 1) * L + this.stand.exit, label: `Nach Schießen ${lap + 1}` });
     }
     for (const c of this.checkpoints) c.times = [];
   }
@@ -128,7 +130,7 @@ export class Race {
       if (sk.state === 'done') continue;
       if (sk.state === 'waiting' && this.time >= sk.startTime) { sk.state = 'ski'; sk.v = 1.5; this.emit('start', sk); }
       if (sk.state === 'range') this.#stepRange(sk, dt);
-      else if (sk.state === 'fallen' && this.time >= sk.upAt) { sk.state = 'ski'; sk.v = 1.5; sk.risk = 0; }
+      else if (sk.state === 'fallen') this.#stepFallen(sk, dt);
       if (sk.state === 'ski') (sk.track === this.track ? onMain : onPenalty).push(sk);
     }
     if (onMain.length) this.#stepGroup(onMain, dt);
@@ -172,14 +174,15 @@ export class Race {
         }, this, THINK_EVERY);
         sk.ctl = ctl; sk.ctlAt = this.time;
         // Seltener Fahrfehler in schnellen Kurven, bei schwachem Ski-Handling häufiger
-        if (sk.demand > 0.6 && sk.v > 7 && this.rng.chance(0.0011 * (1.5 - sk.athlete.skills.handling / 99))) sk.risk = 1;
+        if (track.kind !== 'penalty' && sk.demand > 0.6 && sk.v > 7 && this.rng.chance(0.0011 * (1.5 - sk.athlete.skills.handling / 99))) sk.slip = this.time + 3;
       }
+      if (sk.slip) { if (this.time > sk.slip) sk.slip = 0; else ctl = SLIPPING; }
       sk.oldDist = sk.dist;
       const r = stepSkier(sk, ctl, track, draft, dt);
       sk.oldD = r.dBefore;
       sk.dist += sk.v * dt;
       sk.pushing = false;
-      if (r.crash || sk.risk >= 1) this.#fall(sk);
+      if (r.crash) this.#fall(sk);
       sk.wantsPush = ctl.push && sk.tuck;
     });
 
@@ -223,15 +226,26 @@ export class Race {
   #fall(sk) {
     sk.state = 'fallen';
     sk.upAt = this.time + FALL_TIME;
-    sk.v = 0; sk.vd = 0; sk.crashes++;
+    sk.slip = 0; sk.risk = 0; sk.crashes++;
+    sk.vd = Math.sign(sk.d) * Math.max(1.6, Math.abs(sk.vd)); // rutscht über den Rand in den Tiefschnee
     sk.energy = Math.max(5, sk.energy - 14);
     sk.cap = Math.max(35, sk.cap - 5);
     this.emit('fall', sk);
   }
 
+  /** Aus der Kurve geflogen: ausrutschen, aufstehen, zurück auf die Strecke. */
+  #stepFallen(sk, dt) {
+    const rest = sk.upAt - this.time, hw = sk.track.halfWidth;
+    if (rest <= 0) { sk.state = 'ski'; sk.v = 1.5; sk.vd = 0; sk.d = Math.sign(sk.d) * Math.min(Math.abs(sk.d), hw - 0.4); return; }
+    const slow = Math.exp(-2.6 * dt);
+    sk.v *= slow; sk.vd *= slow; sk.dist += sk.v * dt;
+    sk.d = clamp(sk.d + sk.vd * dt, -hw - 0.2, hw + 0.2);
+    if (rest < 1.4) sk.d += (Math.sign(sk.d) * (hw - 0.5) - sk.d) * Math.min(1, 3 * dt);
+  }
+
   #progress(sk) {
     if (sk.track === this.penalty) {
-      if (sk.dist >= sk.penaltyLeft) this.#rejoin(sk);
+      if (sk.dist >= sk.penaltyLeft) this.#toCourse(sk, [this.stand.loop.s, this.stand.loop.d + sk.d]);
       return;
     }
     const cp = this.checkpoints[sk.nextCp];
@@ -264,14 +278,52 @@ export class Race {
     const position = this.def.shoots[sk.lap - 1];
     sk.state = 'range';
     sk.dist = sk.lap * this.track.length;
-    sk.v = 0; sk.vd = 0; sk.tuck = false;
+    sk.vd = 0; sk.risk = 0; sk.slip = 0; sk.tuck = false; sk.draft = 0; sk.demand = 0; sk.leadGap = null; sk.pushing = false; sk.braking = false; sk.ctl = null;
+    sk.lane = this.#freeLane(sk);
+    const { laneS, mat, aisle } = this.stand, s = laneS(sk.lane);
+    this.#glide(sk, 'in', [0, sk.d], [s - 3.2, aisle], [s, mat]); // hinter den anderen vorbei auf die eigene Matte
     const t = shotTiming(sk.athlete, position, this.rng);
     sk.series = {
       position, manual: sk.isPlayer, hits: [false, false, false, false, false], shots: [], spares: this.def.spares ?? 0,
       wind: clamp(this.wind + this.rng.gauss() * 0.2, -1, 1), pressure: this.#pressure(sk),
-      nextAt: this.time + t.setup, timing: t, enteredAt: this.time, leaveAt: null,
+      nextAt: Infinity, timing: t, enteredAt: this.time, leaveAt: null,
     };
-    this.emit('range-in', sk);
+    this.emit('range-approach', sk);
+  }
+
+  /** Vorderste freie Matte, der Spieler etwas weiter hinten. Ist alles voll, wird geteilt. */
+  #freeLane(sk) {
+    const used = new Set(this.skiers.filter((o) => o !== sk && o.state === 'range').map((o) => o.lane)), n = this.stand.lanes;
+    for (let k = 0; k < n; k++) { const i = (k + (sk.isPlayer ? 3 : 0)) % n; if (!used.has(i)) return i; }
+    return this.rng.int(0, n - 1);
+  }
+
+  /** Fahrt im Stadion abseits der Strecke. phase: in (zur Matte), mat (dort), loop (zur Strafrunde), out (zur Strecke). */
+  #glide(sk, phase, from, ...to) { sk.via = { phase, path: glidePath(from, ...to), x: 0, s: from[0], d: from[1], h: sk.via?.h ?? 0 }; }
+
+  #stepGlide(sk, dt) {
+    const g = sk.via, left = g.path.length - g.x;
+    const want = g.phase === 'in' ? Math.min(6.2, Math.sqrt(2 * 2.4 * left) + 0.5) : 5.6;
+    sk.v = sk.v > want ? Math.max(want, sk.v - 5 * dt) : Math.min(want, sk.v + 2.8 * dt);
+    g.x += sk.v * dt; sk.ratio = 0.65;
+    const p = g.path.at(g.x);
+    g.s = p.s; g.d = p.d; g.h += (p.h - g.h) * Math.min(1, 7 * dt);
+    sk.dist = sk.lap * this.track.length + Math.min(g.s, this.stand.exit - 0.5);
+    if (g.x < g.path.length) return;
+    if (g.phase === 'in') {
+      g.phase = 'mat'; g.since = this.time; sk.v = 0; sk.ratio = 0;
+      sk.series.nextAt = this.time + sk.series.timing.setup;
+      this.emit('range-in', sk);
+    } else if (g.phase === 'loop') {
+      sk.state = 'ski'; sk.track = this.penalty; sk.dist = 0; sk.d = 0; sk.vd = 0; sk.via = null;
+    } else this.#rejoin(sk);
+  }
+
+  #toCourse(sk, from) {
+    if (sk.track === this.penalty) { sk.state = 'range'; sk.track = this.track; sk.penaltyLeft = 0; sk.ctl = null; sk.via = null; }
+    sk.laneOut = this.#openLine(sk);
+    const back = from[0] < this.stand.lastS ? [[from[0] + 3.2, this.stand.aisle]] : [];
+    this.#glide(sk, 'out', from, ...back, [this.stand.exit, sk.laneOut]);
   }
 
   /** Ein Schuss auf Scheibe `target` (0..4). Wird von der KI und vom Spielermodul benutzt. */
@@ -286,7 +338,10 @@ export class Race {
   }
 
   #stepRange(sk, dt) {
-    updateEnergy(sk, 0.12, dt);
+    const moving = sk.via.phase !== 'mat';
+    updateEnergy(sk, moving ? 0.45 : 0.12, dt);
+    if (moving) { this.#stepGlide(sk, dt); return; }
+    sk.via.h += (-Math.PI / 2 - sk.via.h) * Math.min(1, 6 * dt); // zur Scheibe drehen
     const s = sk.series;
     if (s.leaveAt != null) { if (this.time >= s.leaveAt) this.#leaveRange(sk); return; }
     if (s.manual || this.time < s.nextAt) return;
@@ -304,38 +359,38 @@ export class Race {
     sk.shoots.push({ position: s.position, misses, spares, time: this.time - s.enteredAt });
     if (sk.team) { sk.team.misses += misses; sk.team.spares += spares; }
     sk.series = null;
-    sk.state = 'ski';
-    sk.v = 2.5;
-    sk.ctl = null;
     this.emit('range-out', sk, { misses });
     if (misses && this.def.timePenalty) {
       sk.timePenalty += misses * this.cfg.timePenalty;
     } else if (misses) {
-      sk.track = this.penalty;
-      sk.dist = 0; sk.d = 0;
       sk.penaltyLeft = misses * this.penalty.length;
+      const { aisle, lastS, loop } = this.stand, s = sk.via.s + 3.2;
+      const past = s < lastS - 1 ? [[lastS, aisle]] : []; // erst an allen Matten vorbei
+      this.#glide(sk, 'loop', [sk.via.s, sk.via.d], [s, aisle], ...past, [loop.s, loop.d]);
       return;
     }
-    this.#rejoin(sk);
+    this.#toCourse(sk, [sk.via.s, sk.via.d]);
   }
 
   #rejoin(sk) {
-    sk.track = this.track;
-    sk.penaltyLeft = 0;
-    sk.dist = sk.lap * this.track.length + 2;
-    sk.risk = 0; sk.ctl = null;
-    // In eine freie Spur einreihen
+    sk.state = 'ski'; sk.via = null; sk.vd = 0; sk.ctl = null;
+    sk.dist = sk.lap * this.track.length + this.stand.exit;
+    sk.d = sk.laneOut;
+  }
+
+  /** Freie Spur zum Einreihen am Ausgang des Stadions. */
+  #openLine(sk) {
     let best = 0, free = -1;
     for (const lane of [0, 1.2, -1.2, 2.4, -2.4]) {
       let min = 99;
       for (const o of this.skiers) {
         if (o === sk || o.state !== 'ski' || o.track !== this.track) continue;
-        const gap = Math.abs(this.track.wrap(o.dist) - 2);
+        const gap = Math.abs(this.track.wrap(o.dist) - this.stand.exit + 15);
         if (Math.abs(o.d - lane) < 1) min = Math.min(min, gap);
       }
       if (min > free + 0.5) { free = min; best = lane; }
     }
-    sk.d = best;
+    return best;
   }
 
   #finish(sk) {
@@ -351,9 +406,19 @@ export class Race {
 
   /** Vergleichswert im laufenden Rennen (höher = weiter vorn). */
   progressOf(sk) {
-    if (sk.track === this.penalty) return sk.leg * this.total + sk.lap * this.track.length - (sk.penaltyLeft - sk.dist);
-    const missing = sk.series ? sk.series.hits.filter((h) => !h).length * 5 : 0;
-    return sk.leg * this.total + sk.dist - missing;
+    // Jeder abgegebene Schuss zählt als Fortschritt, jede offene Strafrunde als Rückstand
+    const perShot = 14, legLength = this.total + perShot * 5 * this.def.shoots.length;
+    const shot = perShot * (sk.shoots.length * 5 + (sk.series ? Math.min(5, sk.series.shots.length) : 0));
+    const gate = sk.leg * legLength + sk.lap * this.track.length, exit = this.stand.exit;
+    if (sk.track === this.penalty) return gate + shot + exit * 0.7 - (sk.penaltyLeft - sk.dist);
+    if (sk.state === 'range') { // unabhängig davon, wie weit hinten die eigene Matte liegt
+      const u = sk.via.x / sk.via.path.length, p = sk.via.phase;
+      if (p === 'loop') return gate + shot + exit * 0.5 - sk.penaltyLeft;
+      if (p === 'out') return gate + shot + exit * (0.7 + 0.3 * Math.min(1, u));
+      const wrong = this.def.timePenalty ? 0 : Math.max(0, Math.min(5, sk.series.shots.length) - sk.series.hits.filter(Boolean).length);
+      return gate + shot + exit * (p === 'in' ? 0.3 * u : 0.3) - wrong * this.penalty.length;
+    }
+    return sk.leg * legLength + shot + sk.dist;
   }
 
   /** Aktueller Stand für Rennen Mann gegen Mann. */

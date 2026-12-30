@@ -65,34 +65,28 @@ export class RaceScene {
     this.clock += dt;
     this.#camera(focus, dt, shot);
     this.world.update(this.world.anchor(focus), dt, this.camera);
-    this.#assignLanes();
+    this.#targets();
     this.#skiers(focus, dt, shot);
     this.#spray(dt);
     this.renderer.render(this.scene, this.camera);
   }
 
-  /** Jeder am Schießstand bekommt eine freie Bahn. */
-  #assignLanes() {
-    for (const [sk, i] of this.lanes) if (sk.state !== 'range') { this.lanes.delete(sk); this.world.showTargets(i, null); }
-    const used = new Set(this.lanes.values());
+  /** Treffer auf den Scheiben aller besetzten Bahnen. */
+  #targets() {
+    for (const [lane, sk] of this.lanes) if (!sk.series || sk.lane !== lane) { this.lanes.delete(lane); this.world.showTargets(lane, null); }
     for (const sk of this.race.skiers) {
-      if (sk.state !== 'range') continue;
-      if (!this.lanes.has(sk)) {
-        let i = sk.isPlayer ? Math.floor(this.world.lanes * 0.45) : 0;
-        const n = this.world.lanes; let tries = 0;
-        while (used.has(i % n) && tries++ < n) i++;
-        i %= n; used.add(i); this.lanes.set(sk, i); sk.shown = -1;
-      }
-      if (sk.shown !== sk.series.shots.length) { sk.shown = sk.series.shots.length; this.world.showTargets(this.lanes.get(sk), sk.series.hits); }
+      if (!sk.series || sk.via.phase !== 'mat' || (this.lanes.has(sk.lane) && this.lanes.get(sk.lane) !== sk)) continue;
+      const n = sk.series.shots.length;
+      if (this.lanes.get(sk.lane) !== sk || sk.shown !== n) { this.lanes.set(sk.lane, sk); sk.shown = n; this.world.showTargets(sk.lane, sk.series.hits); }
     }
   }
-  laneOf(sk) { if (!this.lanes.has(sk)) this.#assignLanes(); return this.lanes.get(sk) ?? 0; }
 
   #place(sk, focus, out) {
     const w = this.world;
     if (sk.state === 'range') {
-      w.path.at(w.gate + w.laneS(this.lanes.get(sk) ?? 0), w.mat, out);
-      out.h -= Math.PI / 2; out.y += 0.1;
+      const g = sk.via;
+      w.path.at(w.gate + g.s, g.d, out);
+      out.h += g.h; if (g.phase === 'mat') out.y += 0.1;
       return out;
     }
     if (sk.track === w.track) {
@@ -107,14 +101,15 @@ export class RaceScene {
   }
 
   #skiers(focus, dt, shot) {
-    const near = [], cam = this.camera.position;
+    const near = [], cam = this.camera.position, own = this.#place(focus, focus, {}), mine = Math.hypot(own.x - cam.x, own.z - cam.z);
     for (const sk of this.race.skiers) {
       const me = sk === focus;
       if (sk.state === 'done' ? !me && this.race.time - sk.finish > 4 : sk.state === 'waiting' && !me && !(this.race.massed && this.race.time + 5 > sk.startTime)) continue;
       const p = this.#place(sk, focus, {});
       if (sk.state === 'done') this.world.path.at(this.world.anchor(focus) - focus.dist + sk.dist + Math.min(9, (this.race.time - sk.finish) * 3), sk.d, p);
       const far = Math.hypot(p.x - cam.x, p.z - cam.z);
-      if (!me && far < (shot === 'intro' ? 2.2 : sk.state === 'ski' && p.rel < -0.9 ? 5.2 : 3.4)) continue; // verdeckt sonst das Bild
+      const least = shot === 'intro' ? 2.2 : shot === 'range' ? (sk.state === 'range' && sk.via.phase === 'mat' ? 3.4 : 7) : shot === 'chase' ? mine - 0.5 : 3.4;
+      if (!me && far < least) continue; // steht zwischen Kamera und eigenem Athleten
       if (!me && (far > 135 || (p.rel !== undefined && (p.rel < -30 || p.rel > 135)))) continue;
       near.push([me ? -1 : far, sk, p]);
     }
@@ -132,14 +127,18 @@ export class RaceScene {
       m.dress(sk, this.bibColor(sk));
       m.shadows(i < NEAR_SHADOWS);
       m.group.position.set(p.x, p.y, p.z);
-      const pose = sk.state === 'range' ? (sk.series.position === 'prone' ? 'prone' : 'standing') : sk.state === 'done' ? 'cheer' : undefined;
+      const onMat = sk.state === 'range' && sk.via.phase === 'mat', s = sk.series;
+      if (onMat && sk !== focus && this.lanes.get(sk.lane) !== sk) { m.group.visible = false; return; } // Bahn ist doppelt belegt
+      const pose = sk.state === 'done' ? 'cheer' : sk.state !== 'range' ? undefined
+        : onMat ? (this.race.time - sk.via.since < 0.7 || s.leaveAt != null ? 'stand' : s.position === 'prone' ? 'prone' : 'standing')
+        : sk.via.phase === 'in' && sk.via.path.length - sk.via.x < 5 ? 'stand' : 'skate';
       m.pose(sk, fresh ? 0 : dt, pose);
       const slope = sk.state === 'range' || sk.track !== this.world.track ? 0 : Math.atan(sk.track.gradeAt(sk.dist));
-      m.group.rotation.set(slope, -p.h, m.lie * 1.35);
+      m.group.rotation.set(slope, -p.h, m.lie * 1.35 * (sk.d > 0 ? 1 : -1));
       if (sk === focus && shot === 'chase') { this.ring.visible = true; this.ring.position.set(p.x, p.y + 0.05, p.z); }
       if (sk.state === 'ski' && i < 8 && (sk.braking || sk.ctl?.brake > 0.2 || sk.demand > 0.75) && sk.v > 5) this.#puff(p, sk, 2);
       else if (sk.state === 'ski' && i < 4 && sk.v > 9 && Math.random() < 0.35) this.#puff(p, sk, 1);
-      else if (sk.state === 'fallen' && sk.upAt - this.race.time > 2.9) this.#puff(p, sk, 5);
+      else if (sk.state === 'fallen' && sk.upAt - this.race.time > 2.3) this.#puff(p, sk, 5);
     });
   }
 
@@ -162,7 +161,7 @@ export class RaceScene {
     const w = this.world, eye = V1, look = V2, base = this.wide ? 46 : 60;
     let fov = base + Math.min(9, Math.max(0, focus.v - 6) * 1.1), stiff = 14, softLook = 9;
     if (shot === 'range' || shot === 'aim') {
-      const gate = Math.round(w.anchor(focus) / w.track.length) * w.track.length, s = w.laneS(this.laneOf(focus)), prone = focus.series?.position !== 'standing';
+      const gate = Math.round(w.anchor(focus) / w.track.length) * w.track.length, s = w.laneS(focus.lane), prone = focus.series?.position !== 'standing';
       if (shot === 'range') {
         const a = w.path.at(gate + s + 3.2, w.mat + 4.2, {}), b = w.path.at(gate + s - 0.4, w.mat - 2.5, {});
         eye.set(a.x, a.y + (prone ? 1.7 : 2.3), a.z); look.set(b.x, b.y + (prone ? 0.5 : 1.15), b.z); fov = this.wide ? 40 : 54; stiff = 5; softLook = 6;
@@ -181,11 +180,20 @@ export class RaceScene {
         if (shot === 'finish') { eye.set(p.x + Math.sin(p.h + 0.4) * 8.5, p.y + 1.5, p.z - Math.cos(p.h + 0.4) * 8.5); }
         fov = base - 8; stiff = 4; softLook = 6;
       } else {
-        const back = focus.track.kind === 'penalty' ? 4.4 : 5.1, a = at(-back, focus.d * 0.8), b = at(8.5, focus.d * 0.4);
-        eye.set(a.x, Math.max(a.y + 2.75, p.y + 2.3), a.z); look.set(b.x, b.y + 0.95, b.z);
+        if (focus.state === 'range') { // Einfahrt und Ausfahrt am Schießstand
+          const g = focus.via, q = w.path.at(w.anchor(focus), g.d, {}), h = q.h + (g.phase === 'mat' ? 0 : g.h);
+          eye.set(q.x - Math.sin(h) * 5.2, q.y + 2.9, q.z + Math.cos(h) * 5.2); look.set(q.x + Math.sin(h) * 6, q.y + 0.9, q.z - Math.cos(h) * 6);
+          stiff = 5; softLook = 5;
+        } else {
+          const back = focus.track.kind === 'penalty' ? 4.4 : 5.1, down = focus.state === 'fallen', a = at(-back, down ? focus.d * 0.35 : focus.d * 0.95), b = at(down ? 1.5 : focus.track.kind === 'penalty' ? 3 : 8.5, focus.d * 0.8);
+          eye.set(a.x, Math.max(a.y + 2.75, p.y + 2.3), a.z); look.set(b.x, b.y + 0.95, b.z);
+          this.settle = Math.min(1, (this.settle ?? 1) + dt / 1.5); // nach dem Schießstand weich zurück
+          stiff = 5 + 9 * this.settle; softLook = 5 + 4 * this.settle;
+        }
+        if (focus.state === 'range') this.settle = 0;
       }
     }
-    if (this.snap || this.shot !== shot && (shot === 'aim' || this.shot === 'aim' || this.shot === 'range') || eye.distanceTo(this.eye) > 40) { this.eye.copy(eye); this.look.copy(look); this.fov = fov; this.snap = false; }
+    if (this.snap || this.shot !== shot && (shot === 'aim' || this.shot === 'aim') || eye.distanceTo(this.eye) > 40) { this.eye.copy(eye); this.look.copy(look); this.fov = fov; this.snap = false; }
     this.shot = shot;
     this.eye.lerp(eye, 1 - Math.exp(-dt * stiff)); this.look.lerp(look, 1 - Math.exp(-dt * softLook));
     this.fov += (fov - this.fov) * (1 - Math.exp(-dt * 3));

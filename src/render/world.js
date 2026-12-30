@@ -49,13 +49,8 @@ export class World {
 
   /** Gerade Strecke vor und hinter der Ziellinie: dort steht das Stadion. */
   #measure() {
-    const t = this.track, straight = (dir) => { let s = 0; while (s < 200 && Math.abs(t.curveAt(dir * s)) < 1 / 260) s += 1; return s; };
-    const ahead = this.ahead = Math.max(40, straight(1)), back = this.back = Math.max(22, straight(-1));
-    const L = this.race.penalty.length, r = this.loopR = (0.3 * L) / Math.PI, hw = this.hw;
-    this.lanes = Math.max(10, Math.min(26, Math.floor((ahead * 0.6 - 3) / 2)));
-    this.laneS = (i) => 3 + i * 2 + 1;
-    this.mat = -(hw + 6.5); this.targets = this.mat - 34;
-    this.loop = { s: 5 + this.lanes * 2 + r + 2, d: -(hw + 4.5 + 2 * r + 2), straight: 0.2 * L, r };
+    const t = this.track, { ahead, back } = this.race.stand;
+    Object.assign(this, this.race.stand);
     this.inStadium = (s) => { const q = s > t.length / 2 ? s - t.length : s; return THREE.MathUtils.smoothstep(q, -back - 14, -back) * (1 - THREE.MathUtils.smoothstep(q, ahead + 2, ahead + 18)); };
   }
 
@@ -327,20 +322,20 @@ export class World {
       P(box(0.1, 0.85, 2.96), c, sd * (hw + 0.55), 0.43, s + 1.5); P(box(0.12, 0.1, 2.96), '#10192b', sd * (hw + 0.55), 0.9, s + 1.5);
     }
     // Schießstand
-    const len = lanes * 2, mid = 3 + len / 2;
+    const len = lanes * this.gap, mid = this.first + len / 2;
     P(box(4.2, 0.06, len + 2), '#d7e1f0', mat + 0.4, 0.03, mid);
     for (let i = 0; i < lanes; i++) {
       const s = this.laneS(i);
       P(box(2, 0.05, 1.15), i % 2 ? '#1c7a4c' : '#23905a', mat, 0.075, s); // Matte
-      P(box(0.05, 0.9, 0.05), '#d6173a', mat - 1.6, 0.45, s - 1);
-      P(box(0.16, 0.62, 1.74), '#f7faff', targets, 1.05, s); P(box(0.1, 0.8, 0.08), '#5a6480', targets, 0.4, s - 0.7); P(box(0.1, 0.8, 0.08), '#5a6480', targets, 0.4, s + 0.7);
+      P(box(0.05, 0.9, 0.05), '#d6173a', mat - 1.6, 0.45, s - this.gap / 2);
+      P(box(0.16, 0.62, 1.5), '#f7faff', targets, 1.05, s); P(box(0.1, 0.8, 0.08), '#5a6480', targets, 0.4, s - 0.6); P(box(0.1, 0.8, 0.08), '#5a6480', targets, 0.4, s + 0.6);
     }
     P(box(0.4, 2.6, len + 6), T.stars ? '#39406f' : '#dfe8f5', targets - 2.4, 1.3, mid); P(box(1.6, 0.18, len + 6), '#7a4a2a', targets - 1.9, 2.65, mid);
     const nums = new THREE.Mesh(new THREE.PlaneGeometry(len, 0.75), new THREE.MeshLambertMaterial({ map: laneTexture(lanes) }));
     nums.position.set(targets + 0.12, 1.9, -mid); nums.rotation.y = Math.PI / 2; g.add(nums);
     const discs = this.discs = new THREE.InstancedMesh(new THREE.CircleGeometry(0.115, 14).rotateY(Math.PI / 2), new THREE.MeshBasicMaterial(), lanes * 5);
     const o = new THREE.Object3D();
-    for (let i = 0; i < lanes; i++) for (let k = 0; k < 5; k++) { o.position.set(targets + 0.1, 1.05, -(this.laneS(i) + (k - 2) * 0.31)); o.updateMatrix(); discs.setMatrixAt(i * 5 + k, o.matrix); discs.setColorAt(i * 5 + k, new THREE.Color('#10192b')); }
+    for (let i = 0; i < lanes; i++) for (let k = 0; k < 5; k++) { o.position.set(targets + 0.1, 1.05, -(this.laneS(i) + (k - 2) * 0.275)); o.updateMatrix(); discs.setMatrixAt(i * 5 + k, o.matrix); discs.setColorAt(i * 5 + k, new THREE.Color('#10192b')); }
     discs.frustumCulled = false; g.add(discs);
     // Tribüne rechts mit Publikum, dahinter Dach und Fahnen
     const s0 = -back + 2, s1 = ahead * 0.72, rows = 7, x0 = hw + 4.5, L = s1 - s0, c = (s0 + s1) / 2;
@@ -360,7 +355,7 @@ export class World {
     });
     // Fahnen der Nationen hinter dem Schießstand und auf dem Tribünendach
     Object.values(NATIONS).forEach((n, i) => {
-      const s = 1 + (i / 21) * (len + 3);
+      const s = this.first - 2 + (i / 21) * (len + 3);
       P(tube(0.04, 0.05, 6.4, 5), '#e9eef7', targets - 4, 3.2, s); P(box(0.05, 1, 1.5), n.color, targets - 4, 5.8, s + 0.8); P(box(0.06, 0.34, 1.5), '#ffffff', targets - 4, 5.8, s + 0.8);
       const t = s0 + (i / 21) * L; P(tube(0.03, 0.03, 1.8, 4), '#e9eef7', top - 5.4, 8.4, t); P(box(0.04, 0.6, 1), n.color, top - 5.4, 9, t + 0.5);
     });
@@ -371,7 +366,7 @@ export class World {
     P(box(0.4, 4.4, 7.6), '#1b1f2a', targets + 6, 6.4, -6, [0, -0.5, 0]); P(tube(0.2, 0.2, 5, 6), '#5a6480', targets + 6, 2.2, -8); P(tube(0.2, 0.2, 5, 6), '#5a6480', targets + 6, 2.2, -4);
     label(name, -6, 6.4, 7, 3.9, '#10318a', '#ffffff', targets + 6.35, Math.PI / 2 - 0.5);
     for (let i = 0; i < 5; i++) { const s = -back + 3 + i * 5.4; if (s > -7) break; P(box(4, 2.4, 4.4), ['#c23a3a', '#2a5fc4', '#2a8a5a', '#c98a2e', '#6a4aa8'][i], mat - 13, 1.2, s); P(box(4.5, 0.3, 4.9), '#f6faff', mat - 13, 2.55, s); P(box(0.05, 1.7, 1), '#2b3346', mat - 10.98, 0.85, s); }
-    for (let i = 0; i < 10; i++) { const s = 5 + i * (len / 10); P(tube(0.17, 0.2, 0.95, 6), JACKETS[i], mat + 4.1, 1, s); P(ball(0.13), '#eec09b', mat + 4.1, 1.62, s); P(box(0.3, 0.6, 0.2), '#3a4256', mat + 4.1, 0.3, s); }
+    for (let i = 0; i < 10; i++) { const s = 3 - i * 1.3; P(tube(0.17, 0.2, 0.95, 6), JACKETS[i], mat + 0.6, 1, s); P(ball(0.13), '#eec09b', mat + 0.6, 1.62, s); P(box(0.3, 0.6, 0.2), '#3a4256', mat + 0.6, 0.3, s); }
     // Strafrunde
     const ring = [], n = 72, pt = (i, off) => { const p = this.loopLocal((i / n) * this.race.penalty.length, off); return [p.d, 0.035, -p.s]; };
     for (let i = 0; i < n; i++) { const a = pt(i, -2.2), b = pt(i, 2.2), c2 = pt(i + 1, -2.2), d = pt(i + 1, 2.2); ring.push(...a, ...b, ...c2, ...c2, ...b, ...d); if (i % 4 === 0) for (const off of [-2.4, 2.4]) { const q = pt(i, off); P(tube(0.09, 0.12, 0.42, 6), i % 8 ? '#ffffff' : '#d6173a', q[0], 0.2, -q[2]); } }
@@ -424,8 +419,8 @@ export class World {
 
   /** Bezugspunkt auf der Hauptstrecke, um den herum die Welt aufgebaut wird. */
   anchor(sk) {
-    if (sk.track === this.track && sk.state !== 'range') return sk.dist;
-    return sk.lap * this.track.length + (sk.state === 'range' ? 8 : this.loop.s - 6);
+    if (sk.state === 'range') return sk.lap * this.track.length + sk.via.s;
+    return sk.track === this.track ? sk.dist : sk.lap * this.track.length + this.loop.s - 6;
   }
 
   update(anchor, dt, camera) {

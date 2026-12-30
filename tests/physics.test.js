@@ -112,6 +112,21 @@ test('Energie: Sprint leert den Speicher, die Hocke füllt ihn', () => {
   const low = me.energy;
   assert.ok(low < 85);
   r.playerCtl = { ratio: 0, brake: 0, tuck: true, steer: 0, push: false };
-  for (let i = 0; i < 200; i++) r.step(0.05);
+  for (let i = 0; i < 200; i++) { me.d = 0; r.step(0.05); } // ohne Lenken flöge man sonst aus der Kurve
   assert.ok(me.energy > low + 10);
+});
+
+test('Stürze passieren nur am Streckenrand, nie mitten auf der Strecke', () => {
+  const r = solo(1);
+  const me = r.skiers[0];
+  r.playerCtl = { ratio: 1, brake: 0, tuck: false, steer: 0, push: false };
+  let falls = 0;
+  for (let i = 0; i < 4000 && falls < 3; i++) {
+    const was = me.state;
+    if (me.state === 'ski') me.v = Math.max(me.v, 15); // viel zu schnell für jede Kurve
+    r.step(0.05);
+    if (me.state === 'range') break;
+    if (was === 'ski' && me.state === 'fallen') { falls++; assert.ok(Math.abs(me.d) >= r.track.halfWidth - 0.4); }
+  }
+  assert.ok(falls > 0);
 });

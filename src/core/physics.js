@@ -71,34 +71,34 @@ export function stepSkier(sk, ctl, track, draft, dt) {
   force -= resistance(p, sk.v, grade, sk.tuck, draft);
   let a = force / p.mass;
   if (ctl.brake > 0) a -= 3.2 * ctl.brake;
-  const demand = (Math.abs(curve) * sk.v * sk.v) / p.grip;
+  const demand = (Math.abs(curve) * sk.v * sk.v) / (sk.slip ? p.grip * 0.4 : p.grip);
   sk.demand = demand;
   if (demand > 0.7) a -= (demand - 0.7) * 0.5; // Rutschen kostet Tempo
   sk.v += a * dt;
 
   // Seitlich: Lenkung gegen die Fliehkraft
-  const drift = -Math.sign(curve) * Math.min(demand, 2) * 1.5;
+  // Über der Haftgrenze trägt es den Athleten immer stärker nach außen
+  const drift = -Math.sign(curve) * (Math.min(demand, 1) * 1.5 + clamp(demand - 1, 0, 1) * 7);
   const rate = p.steer * clamp(sk.v / 3 + 0.25, 0, 1);
   const wantVd = ctl.steer * rate + drift;
   sk.vd += (wantVd - sk.vd) * Math.min(1, 6 * dt);
   const dBefore = sk.d;
   sk.d += sk.vd * dt;
   const hw = track.halfWidth - 0.35;
-  let edge = false;
+  let out = false;
   if (Math.abs(sk.d) > hw) {
-    edge = true;
     sk.d = Math.sign(sk.d) * hw;
-    if (sk.vd * sk.d > 0) sk.vd = 0;
+    out = track.kind !== 'penalty' && demand > 1 && sk.d * curve < 0; // zu schnell über den Außenrand: aus der Kurve geflogen
+    if (sk.vd * sk.d > 0 && !out) sk.vd = 0;
     sk.v -= Math.max(0, sk.v - 2.5) * 0.9 * dt; // Tiefschnee am Rand
   }
 
-  // Sturzrisiko baut sich sichtbar auf, statt zufällig zuzuschlagen
-  const over = Math.max(0, demand - 1) * 2 + (edge && demand > 0.85 ? 0.8 : 0);
-  if (sk.risk < 1) sk.risk = clamp(sk.risk + (over > 0 ? over : -0.7) * dt, 0, 1);
+  // Rutschen (0..1) für die Anzeige. Gestürzt wird nur, wer wirklich von der Strecke fliegt.
+  sk.risk = demand > 1 ? clamp((sk.d * -Math.sign(curve)) / hw, 0.05, 1) : 0;
 
   sk.v = Math.max(sk.v, 0.4);
   updateEnergy(sk, ratio, dt);
-  return { dBefore, crash: sk.risk >= 1 };
+  return { dBefore, crash: out };
 }
 
 /** Energiespeicher: über der Dauerleistung leert er sich, darunter füllt er sich bis zur Tagesgrenze `cap`. */

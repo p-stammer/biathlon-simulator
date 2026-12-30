@@ -17,9 +17,9 @@ export function hitChance(athlete, position, { pulse = 150, pressure = 0, wind =
 export function shotTiming(athlete, position, rng) {
   const speed = athlete.skills.shootSpeed;
   return {
-    setup: rng.range(10, 12) - speed * 0.03,
+    setup: rng.range(5.6, 7.2) - speed * 0.025,
     interval: rng.range(2.6, 3.4) - (speed - 70) * 0.013,
-    leave: 2,
+    leave: 0.9,
   };
 }
 
@@ -41,7 +41,7 @@ export function aimProfile(athlete, position, { pulse, pressure = 0 }) {
     settle: 0.45 + 0.5 * (1 - s),
     win: 1.5 + 1.5 * s - 0.7 * load,
     load: 1.5 - (0.6 * k.shootSpeed) / 99,
-    setup: 4 - (1.6 * k.shootSpeed) / 99,
+    setup: 4.2 - (1.6 * k.shootSpeed) / 99,
     breath: (position === 'standing' ? 1.2 : 0.6) * (0.7 + 0.5 * load),
     pulseKick: 0.1 + 0.3 * load,
     rate: 2 + 2 * load,

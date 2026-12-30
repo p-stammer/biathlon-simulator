@@ -61,3 +61,21 @@ test('Gleichauf in der Strafrunde: niemand blockiert sich gegenseitig', () => {
   for (let i = 0; i < 400; i++) r.step(0.1);
   assert.ok(r.skiers.every((s) => s.track === r.track));
 });
+
+test('Schießstand: jeder fährt zur Matte, schießt und kommt ohne Sprung zurück auf die Strecke', () => {
+  const r = new Race({ format: 'mass', venue: 'oslo', entries: single(30), rng: rng(5), length: 'short' });
+  const at = (s) => (s.state === 'range' ? [s.via.s, s.via.d] : s.track === r.penalty ? null : [s.dist - s.lap * r.track.length, s.d]);
+  const last = new Map();
+  let visits = 0;
+  while (!r.finished && r.time < 900) {
+    r.step(1 / 30);
+    for (const e of r.drainEvents()) if (e.type === 'range-in') visits++;
+    for (const s of r.skiers) {
+      const p = at(s), q = last.get(s);
+      if (p && q && q.lap === s.lap && s.state !== 'done') assert.ok(Math.hypot(p[0] - q.p[0], p[1] - q.p[1]) < 1.2, `${s.state} ${q.p} -> ${p}`);
+      last.set(s, p && { p, lap: s.lap });
+    }
+  }
+  assert.ok(r.finished);
+  assert.equal(visits, 30 * 4);
+});
