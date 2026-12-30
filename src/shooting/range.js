@@ -13,7 +13,6 @@ export class RangeGame {
     Object.assign(this, { canvas, trigger, race, skier, onShot });
     this.series = skier.series;
     this.standing = this.series.position === 'standing';
-    this.shift = windShift(this.series.wind, this.series.position);
     this.q = this.#profile();
     this.t = Math.random() * 20; this.beat = 0; this.held = -1;
     this.lock = this.q.setup; this.phase = 'setup';
@@ -52,7 +51,9 @@ export class RangeGame {
     const n = this.series.shots.length;
     this.target = n < 5 ? n : this.series.hits.indexOf(false);
     const a = Math.random() * TAU;
-    this.ax = Math.cos(a) * 1.7; this.ay = Math.sin(a) * 1.3;
+    this.ax = Math.cos(a) * 1.9; this.ay = Math.sin(a) * 1.5;
+    this.wind = clamp(this.series.wind + gauss() * 0.16, -1, 1); // Böen: jeder Schuss etwas anders
+    this.shift = windShift(this.wind, this.series.position);
   }
 
   point() {
@@ -152,8 +153,8 @@ export class RangeGame {
     }
     g.fillStyle = '#ffffffd9'; g.fillRect(cx - 145 * d, top + 20 * d, 290 * d, (s.spares ? 44 : 24) * d);
     g.fillStyle = '#10192b'; g.font = `600 ${15 * d}px Barlow,sans-serif`;
-    const w = Math.round(Math.abs(s.wind) * 5);
-    g.fillText(w === 0 ? 'Kein Wind' : `Wind ${s.wind > 0 ? '→' : '←'} Stärke ${w}, ${s.wind > 0 ? 'links' : 'rechts'} vorhalten`, cx, top + 36 * d);
+    const w = Math.round(Math.abs(this.wind) * 5);
+    g.fillText(w === 0 ? 'Kein Wind' : `Wind ${this.wind > 0 ? '→' : '←'} Stärke ${w} von 5`, cx, top + 36 * d);
     if (s.spares) g.fillText(`Nachlader übrig: ${Math.max(0, s.spares - Math.max(0, s.shots.length - 5))}`, cx, top + 56 * d);
 
     // Atem und Puls

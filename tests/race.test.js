@@ -53,3 +53,11 @@ test('Schießstand: liegend kleinere Zone und mehr Ruhe, Können und Puls wirken
   assert.ok(aimProfile(good, 'prone', { pulse: 180 }).amp > p.amp);
   assert.ok(steadiness(p, 1) < steadiness(p, 0) && steadiness(p, p.win + 2) > steadiness(p, 1));
 });
+
+test('Gleichauf in der Strafrunde: niemand blockiert sich gegenseitig', () => {
+  const r = new Race({ format: 'mass', venue: 'oslo', entries: single(3), rng: rng(2), length: 'medium' });
+  r.step(0.1);
+  for (const s of r.skiers) { s.track = r.penalty; s.dist = 0; s.d = 0; s.penaltyLeft = r.penalty.length; s.lap = 1; }
+  for (let i = 0; i < 400; i++) r.step(0.1);
+  assert.ok(r.skiers.every((s) => s.track === r.track));
+});

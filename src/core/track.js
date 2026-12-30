@@ -60,9 +60,13 @@ export class Track {
 
   wrap(s) { const L = this.length; return ((s % L) + L) % L; }
   #sample(arr, s) {
-    const f = this.wrap(s) / this.step;
-    const i = Math.floor(f) % this.n;
-    return lerp(arr[i], arr[(i + 1) % this.n], f - Math.floor(f));
+    const L = this.length;
+    if (s < 0 || s >= L) s = this.wrap(s);
+    const f = s / this.step;
+    let i = f | 0;
+    if (i >= this.n) i = this.n - 1;
+    const a = arr[i], b = arr[i + 1 === this.n ? 0 : i + 1];
+    return a + (b - a) * (f - i);
   }
   gradeAt(s) { return this.#sample(this.grade, s); }
   curveAt(s) { return this.#sample(this.curve, s); }

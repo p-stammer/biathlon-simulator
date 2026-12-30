@@ -111,10 +111,10 @@ export class Race {
   get finished() { return this.teams ? this.teams.every((t) => t.done != null) : this.skiers.every((s) => s.state === 'done'); }
 
   /** Rechnet bis zur Bedingung vor, höchstens maxMs Rechenzeit. true = Bedingung erreicht. */
-  fastForward(until, maxMs = Infinity) {
+  fastForward(until, maxMs = Infinity, dt = 0.1) {
     const t0 = performance.now();
     while (!until(this) && !this.finished) {
-      this.step(0.1);
+      this.step(dt);
       if (performance.now() - t0 > maxMs) return false;
     }
     return true;
@@ -140,16 +140,19 @@ export class Race {
     list.sort((a, b) => a.s - b.s);
     const n = list.length;
     const gather = (i, dir, reach, max) => {
-      const out = [];
+      const out = [], s = list[i].s;
       for (let k = 1; k < n && out.length < max; k++) {
-        const o = list[(((i + dir * k) % n) + n) % n];
-        const gap = ((((o.s - list[i].s) * dir) % L) + L) % L;
+        let j = i + dir * k;
+        if (j >= n) j -= n; else if (j < 0) j += n;
+        const o = list[j];
+        let gap = (o.s - s) * dir;
+        if (gap < 0) gap += L;
         if (gap > reach) break;
         out.push({ gap, d: o.d, sk: o });
       }
       return out;
     };
-    const views = list.map((sk, i) => gather(i, 1, 20, 6));
+    const views = list.map((sk, i) => gather(i, 1, 20, 5));
 
     list.forEach((sk, i) => {
       const ahead = views[i];
@@ -180,7 +183,12 @@ export class Race {
     });
 
     this.#contacts(list, views, dt);
-    for (const sk of list) if (sk.state === 'ski') this.#progress(sk);
+    for (const sk of list) if (sk.state === 'ski') {
+      // Sicherung: Wer mehrere Sekunden festhängt, darf kurz durch
+      sk.stuck = sk.dist - sk.oldDist < 0.15 * dt ? (sk.stuck ?? 0) + dt : 0;
+      if (sk.stuck > 3) { sk.freeUntil = this.time + 2; sk.stuck = 0; }
+      this.#progress(sk);
+    }
   }
 
   /** Athleten sind feste Boxen: Der Hintere kommt nicht durch, der Vordere spürt nichts (außer beim Anschieben). */
@@ -189,7 +197,8 @@ export class Race {
       const sk = list[i];
       if (sk.state !== 'ski') continue;
       for (const { gap: before, d: dBefore, sk: o } of views[i]) {
-        if (o.state !== 'ski' || before > 6) continue;
+        if (o.state !== 'ski' || before > 6 || sk.freeUntil > this.time) continue;
+        if (before < 1e-6 && o.bib < sk.bib) continue; // exakt gleichauf: nur einer lässt den anderen vor, sonst blockieren sich beide
         const gap = before + (o.dist - o.oldDist) - (sk.dist - sk.oldDist);
         if (sk.wantsPush && o.tuck && gap < BOX_LEN + 0.45 && Math.abs(o.d - sk.d) < 0.5) {
           const v = (sk.v * sk.phys.mass + o.v * o.phys.mass) / (sk.phys.mass + o.phys.mass);

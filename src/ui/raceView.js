@@ -101,7 +101,7 @@ export class RaceView {
     if (this.paused) return;
     const { race } = this;
     if (this.waiting) {
-      const done = race.fastForward(this.waiting.until, 14);
+      const done = race.fastForward(this.waiting.until, 28, 0.15);
       race.drainEvents();
       const box = this.root.querySelector('.wait');
       const all = race.teams ? race.teams.length * 4 : race.skiers.length;

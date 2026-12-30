@@ -49,12 +49,20 @@ function simulate() {
   app.innerHTML = '<div class="sim"><h2>Rennen läuft</h2><div class="load"><i></i></div></div>';
   const bar = app.querySelector('i');
   const tick = () => {
-    if (race.fastForward(() => false, 24)) return finishRace(race);
+    try {
+      if (race.fastForward(() => false, 40, 0.2)) return finishRace(race);
+    } catch (err) {
+      console.error(err);
+      busy = false;
+      return render(false);
+    }
     const all = race.teams ? race.teams.length * 4 : race.skiers.length;
     bar.style.width = `${(100 * race.skiers.filter((s) => s.state === 'done').length) / all}%`;
-    setTimeout(tick, 0);
+    next.port2.postMessage(0);
   };
-  tick();
+  const next = new MessageChannel(); // läuft auch in Hintergrund-Tabs ungebremst
+  next.port1.onmessage = tick;
+  requestAnimationFrame(() => next.port2.postMessage(0));
 }
 
 const actions = {
