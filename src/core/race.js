@@ -292,10 +292,10 @@ export class Race {
     this.emit('range-approach', sk);
   }
 
-  /** Vorderste freie Matte, der Spieler etwas weiter hinten. Ist alles voll, wird geteilt. */
+  /** Aufgefüllt wird wie in echt: zuerst Bahn 1 bei der Strafrunde (größter Index), zuletzt Bahn 30 am Eingang. Ist alles voll, wird geteilt. */
   #freeLane(sk) {
     const used = new Set(this.skiers.filter((o) => o !== sk && o.series).map((o) => o.lane)), n = this.stand.lanes;
-    for (let k = 0; k < n; k++) { const i = (k + (sk.isPlayer ? 3 : 0)) % n; if (!used.has(i)) return i; }
+    for (let i = n - 1; i >= 0; i--) if (!used.has(i)) return i;
     const next = this.skiers.filter((o) => o !== sk && o.series).sort((a, b) => b.series.shots.length - a.series.shots.length)[0]; // wird als Nächstes frei
     return next?.lane ?? 0;
   }
@@ -324,7 +324,8 @@ export class Race {
   #toCourse(sk, from) {
     if (sk.track === this.penalty) { sk.state = 'range'; sk.track = this.track; sk.penaltyLeft = 0; sk.ctl = null; sk.via = null; }
     sk.laneOut = this.#openLine(sk);
-    const back = from[0] < this.stand.lastS ? [[from[0] + 3.2, this.stand.aisle]] : [];
+    const { lastS, aisle } = this.stand, back = from[0] < lastS ? [[Math.min(from[0] + 3.2, lastS + 1.5), aisle]] : [];
+    if (back.length && back[0][0] < lastS + 0.5) back.push([lastS + 1.5, aisle]); // Gasse bis zum Ende, erst dann hinüber auf die Strecke
     this.#glide(sk, 'out', from, ...back, [this.stand.exit, sk.laneOut]);
   }
 

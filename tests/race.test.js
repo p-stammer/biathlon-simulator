@@ -124,7 +124,7 @@ test('Visier bewegt sich immer flüssig, auch wenn Puls, Atem und Luftanhalten w
   }
   assert.equal(series.shots.length, 5);
   assert.equal(game.wind, 0.4);
-  assert.ok(jump < 0.25, `Sprung ${jump}`);
+  assert.ok(jump < 0.06 * game.q.amp, `Sprung ${jump} bei Schwankung ${game.q.amp}`); // Änderung je Bild im Verhältnis zur Schwankung
 });
 
 test('Schießtempo: Bester ist beim Anlegen und Nachladen ein Vielfaches schneller als ein Anfänger', () => {
@@ -132,7 +132,7 @@ test('Schießtempo: Bester ist beim Anlegen und Nachladen ein Vielfaches schnell
   assert.ok(at(40).load > at(99).load * 3 && at(40).setup > at(99).setup * 2.5);
 });
 
-test('Einfahrt zum Schießstand führt an Kegeln und Banden vorbei, 30 eigene Matten', () => {
+test('Einfahrt führt an Kegeln vorbei, Ausfahrt an Betreuern und Startbogen, Bahn 1 wird zuerst belegt', () => {
   for (const length of ['short', 'long']) for (const d of [-3, 0, 3]) {
     const r = new Race({ format: 'mass', venue: 'oslo', entries: single(30), rng: rng(2), length });
     assert.equal(r.stand.lanes, 30);
@@ -143,6 +143,15 @@ test('Einfahrt zum Schießstand führt an Kegeln und Banden vorbei, 30 eigene Ma
       if (me.via && me.via.s > -13 && me.via.s < 34) assert.ok(me.via.d < -(r.track.halfWidth + 0.6) - 0.5, `${length} ${d}: s ${me.via.s} d ${me.via.d}`);
     }
     assert.equal(me.via.phase, 'mat');
+    assert.equal(r.stand.lanes - me.lane, 1);
+    // auch von der hintersten Matte: erst die Gasse entlang, dann hinüber
+    me.via.s = r.stand.laneS(0); me.lane = 0;
+    me.series.hits.fill(true); me.series.leaveAt = r.time;
+    for (let i = 0; i < 900 && me.state === 'range'; i++) {
+      r.step(0.05);
+      if (me.via && me.via.s < r.stand.lastS) assert.ok(me.via.d < r.stand.aisle + 0.7, `Ausfahrt s ${me.via.s} d ${me.via.d}`);
+    }
+    assert.equal(me.state, 'ski');
   }
 });
 

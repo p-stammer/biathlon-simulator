@@ -42,7 +42,7 @@ const foreGeo = (l) => merge([
   part(ball(0.045, 2), DARK, [0, -FORE + 0.005, 0], [0, 0, 0], [0.85, 1.2, 1]), part(ball(0.02, 1), DARK, [0, -FORE + 0.01, -0.04], [0, 0, 0], [0.9, 1.5, 0.9]),
 ]);
 const poleGeo = (l) => merge([
-  part(tube(0.018, 0.018, 0.13, 6), DARK, [0, 0, 0]), part(tube(0.0095, 0.008, 1.34, 7), (x, y) => (y > 0.25 ? DARK : l.poles), [0, -0.7, 0]), part(tube(0.012, 0.035, 0.03, 6), DARK, [0, -1.33, 0]),
+  part(tube(0.018, 0.018, 0.13, 6), DARK, [0, 0, 0]), part(tube(0.0095, 0.008, 1.55, 7), (x, y) => (y > 0.3 ? DARK : l.poles), [0, -0.79, 0]), part(tube(0.012, 0.035, 0.03, 6), DARK, [0, -POLE + 0.01, 0]),
 ]);
 /** Kleinkaliber, Lauf nach -z. */
 const rifleGeo = () => merge([
@@ -140,29 +140,74 @@ let rifle = null, vest = null;
 const vestGeo = () => new THREE.LatheGeometry([[0.147, 0.15], [0.158, 0.21], [0.171, 0.27], [0.187, 0.33], [0.195, 0.39], [0.19, 0.45], [0.176, 0.48]].map(([r, y]) => new THREE.Vector2(r, y)), 14, -0.82, 1.64);
 
 // ---------- Haltungen ----------
-// [Becken x, y, z, Vorlage, Hand x, y, z, Fuß x, y, z, Skiwinkel, Stock x, y, z] je Seite k (-1 links, 1 rechts)
-const POSES = {
-  stand: () => [0, 0.9, 0, 0.12, 0.33, 0.98, -0.24, 0.13, 0, 0, -0.06, 0.05, -1, 0.12],
-  skate(k, t) {
-    const s = Math.sin(t), load = (1 + k * s) / 2, free = 1 - load, lift = free * free;
-    // Ein Stockeinsatz je Zyklus: Die Arme pendeln auf einem Bogen um die Schulter, vorne gebeugt, hinten gestreckt
-    const c = Math.cos(t + 0.35 + 0.3 * Math.sin(t + 0.35)), up = (1 + c) / 2;
-    const lean = 0.42 + 0.2 * (1 - up), swing = 0.1 + 0.95 * c, reach = 0.43 + 0.09 * (1 - up);
-    const sy = 0.88 + 0.445 * Math.cos(lean), sz = 0.04 - 0.445 * Math.sin(lean);
-    return [
-      s * 0.12, 0.84 + 0.025 * Math.cos(t * 2), 0.04, lean,
-      0.25 + 0.05 * (1 - up), sy - Math.cos(swing) * reach, sz - Math.sin(swing) * reach,
-      0.13 + 0.17 * free, 0.13 * lift, 0.26 * free - 0.12 * load, -0.3,
-      0.1, -1 + 0.4 * (1 - up), 0.28 + 0.7 * (1 - up),
-    ];
-  },
-  tuck: () => [0, 0.55, 0.2, 1.2, 0.085, 0.7, -0.6, 0.12, 0, 0, 0, 0.1, 0.1, 1],
-  push: (k) => (k > 0 ? [0, 0.6, 0.16, 1.05, 0.12, 0.86, -0.78, 0.12, 0, 0, 0, 0.1, 0.1, 1] : [0, 0.6, 0.16, 1.05, 0.16, 0.68, -0.5, 0.12, 0, 0, 0, 0.1, 0.1, 1]),
-  plow: () => [0, 0.7, 0.12, 0.62, 0.45, 0.86, -0.28, 0.32, 0, 0, 0.3, 0.5, -0.45, 0.7],
-  standing: (k) => [0, 0.92, 0.03, -0.06, k > 0 ? 0.1 : 0.02, k > 0 ? 1.34 : 1.31, k > 0 ? -0.15 : -0.4, 0.16, 0, 0, -0.12, 0, -1, 0.1],
-  prone: (k) => [0, 0.17, 0.42, 1.27, k > 0 ? 0.1 : 0.02, k > 0 ? 0.36 : 0.33, k > 0 ? -0.33 : -0.56, 0.26, 0.05, 1.18, -1.0, 0, -1, 0.1],
-  cheer: () => [0, 0.92, 0, -0.08, 0.42, 1.86, -0.1, 0.15, 0, 0, -0.08, 0.2, 0.9, 0.3],
+// Skating nach dem Technikmanual des Deutschen Skiverbands: Rumpf, Knie, Stock- und Beinabdruck in der richtigen Reihenfolge.
+const SAMPLES = 128;
+/** Geschlossene Kurve durch Stützpunkte [Phase, Wert], weich verrundet: keine Rucke, wie bei echten Gliedmaßen. */
+function cycle(...keys) {
+  const n = keys.length, X = (i) => keys[((i % n) + n) % n][0] + Math.floor(i / n), Y = (i) => keys[((i % n) + n) % n][1];
+  const line = Array.from({ length: SAMPLES }, (_, q) => {
+    let u = q / SAMPLES; if (u < keys[0][0]) u += 1;
+    let i = n - 1; while (keys[i][0] > u) i--;
+    return Y(i) + ((Y(i + 1) - Y(i)) * (u - X(i))) / (X(i + 1) - X(i));
+  });
+  const soft = line.map((_, q) => { let sum = 0, all = 0; for (let k = -20; k <= 20; k++) { const g = Math.exp(-((k / 5.6) ** 2) / 2); sum += line[(q + k + SAMPLES) % SAMPLES] * g; all += g; } return sum / all; });
+  return (u) => { const f = (u - Math.floor(u)) * SAMPLES, i = f | 0, t = f - i, a = soft[i % SAMPLES], b = soft[(i + 1) % SAMPLES]; return a + (b - a) * t; };
+}
+// Bein: 0 = Ski setzt flach unter der Hüfte auf, gleitet, wird ab 0.3 aufgekantet und drückt bis 0.55 seitlich ab, schwingt dann locker zurück
+const FOOT = {
+  x: cycle([0, 0.1], [0.15, 0.15], [0.3, 0.23], [0.45, 0.4], [0.55, 0.52], [0.66, 0.45], [0.82, 0.2], [0.94, 0.09]),
+  y: cycle([0, 0], [0.55, 0], [0.67, 0.13], [0.8, 0.08], [0.92, 0]),
+  z: cycle([0, -0.1], [0.15, -0.04], [0.3, 0], [0.45, 0.07], [0.56, 0.19], [0.68, 0.3], [0.82, 0.14], [0.94, -0.08]),
+  edge: cycle([0, 0], [0.28, 0.02], [0.45, 0.25], [0.55, 0.42], [0.7, 0.18], [0.9, 0]),
 };
+// Arme: 0 = Stockeinsatz mit gebeugten Ellbogen vor dem Gesicht, 0.42 = Stöcke lösen sich hinter der Hüfte, danach nach vorn oben holen.
+// Hand relativ zur Schulter (nach vorn, nach oben, seitlich), Neigung des Stocks gegen die Senkrechte
+const ARM = {
+  f: cycle([0, 0.37], [0.12, 0.27], [0.24, 0.1], [0.34, -0.2], [0.42, -0.42], [0.51, -0.53], [0.67, -0.16], [0.8, 0.2], [0.93, 0.36]),
+  u: cycle([0, 0.06], [0.12, -0.16], [0.24, -0.41], [0.34, -0.46], [0.42, -0.34], [0.51, -0.27], [0.67, -0.42], [0.8, -0.3], [0.93, 0.07]),
+  x: cycle([0, 0.02], [0.24, 0.07], [0.42, 0.08], [0.66, 0.09], [0.9, 0.02]),
+  pole: cycle([0, 0.22], [0.12, 0.3], [0.42, 0.85], [0.53, 1.25], [0.68, 1.24], [0.82, 0.78], [0.94, 0.36]),
+};
+const BODY = { // Rumpfbeuge arbeitet mit dem Stockschub, tiefster Punkt beim Lösen der Stöcke
+  lean: cycle([0, 0.5], [0.2, 0.7], [0.4, 0.82], [0.56, 0.72], [0.76, 0.47], [0.92, 0.38]),
+  y: cycle([0, 1.02], [0.2, 0.97], [0.4, 0.93], [0.6, 0.945], [0.8, 0.99], [0.94, 1.025]),
+};
+const LEAD = 0.28; // Stockeinsatz kurz bevor der andere Ski aufsetzt
+/** Stockschub im ersten Viertel, danach schwingen die Arme in Ruhe aus und nach vorn. */
+const stretch = (x) => x + 0.1 * Math.sin(x * Math.PI * 2) + 0.085 * (1 - Math.cos(x * Math.PI * 2));
+const right = (t) => t / (Math.PI * 2);
+
+/** Ein Bild der Skatingbewegung. style: Armphase w, Skiwinkel, Weite des Abdrucks, Rumpf, Führarm (lead: Seite oder 0). */
+function skating(k, t, { w, open, wide, shift, crouch, calm = 1, lead = 0 }) {
+  const u = right(t) + (k > 0 ? 0 : 0.5), px = shift * Math.cos((right(t) - 0.2) * Math.PI * 2);
+  const lean = crouch + (BODY.lean(w) - 0.6) * calm, py = 0.975 + (BODY.y(w) - 0.975) * calm - (crouch - 0.6) * 0.12, pz = 0.05 + lean * 0.06;
+  const sy = py + 0.03 + 0.445 * Math.cos(lean), sz = pz - 0.445 * Math.sin(lean);
+  const planted = Math.max(0, Math.cos(w * Math.PI * 2)), low = lead && lead !== k ? planted : 0; // die zweite Hand setzt tiefer und näher am Körper ein
+  const tilt = ARM.pole(w) + low * 0.12, out = 0.06 + low * 0.3;
+  return [
+    px, py, pz, lean,
+    0.2 + ARM.x(w) + k * px - low * 0.1, sy + ARM.u(w) - low * 0.16, sz - ARM.f(w) - low * 0.03,
+    FOOT.x(u) * wide + 0.02, FOOT.y(u), FOOT.z(u) - (wide < 1 ? 0.03 : 0), -open * (FOOT.y(u) > 0.04 ? 0.85 : 1),
+    out, -Math.cos(tilt), Math.sin(tilt), FOOT.edge(u),
+  ];
+}
+// [Becken x, y, z, Vorlage, Hand x, y, z, Fuß x, y, z, Skiwinkel, Stock x, y, z, Kantwinkel] je Seite k (-1 links, 1 rechts)
+const POSES = {
+  stand: () => [0, 1.02, 0.02, 0.16, 0.3, 1.02, -0.28, 0.13, 0, 0, -0.06, 0.05, -1, 0.12, 0],
+  // 1-1: Doppelstockschub zu jedem Beinabdruck
+  one: (k, t) => skating(k, t, { w: 2 * (right(t) - LEAD), open: 0.17, wide: 1, shift: 0.14, crouch: 0.6 }),
+  // 2-1 mit Armschwung: ein Stockschub auf zwei Beinabdrücke, im Flachen bei ruhigem Tempo
+  two: (k, t, lead) => skating(k, t, { w: stretch(right(t) + (lead > 0 ? 0 : 0.5) - LEAD), open: 0.15, wide: 1, shift: 0.15, crouch: 0.58, calm: 0.9 }),
+  // 2-1 Führarm am Berg: Stöcke und Ski der Führungsseite setzen gemeinsam auf
+  climb: (k, t, lead) => skating(k, t, { w: right(t) + (lead > 0 ? 0 : 0.5) + 0.02, open: 0.4, wide: 0.82, shift: 0.08, crouch: 0.68, calm: 0.62, lead }),
+  tuck: () => [0, 0.74, 0.2, 1.24, 0.085, 0.86, -0.56, 0.12, 0, 0, 0, 0.1, 0.1, 1, 0],
+  push: (k) => (k > 0 ? [0, 0.76, 0.18, 1.08, 0.12, 1.0, -0.72, 0.12, 0, 0, 0, 0.1, 0.1, 1, 0] : [0, 0.76, 0.18, 1.08, 0.16, 0.84, -0.46, 0.12, 0, 0, 0, 0.1, 0.1, 1, 0]),
+  plow: () => [0, 0.86, 0.12, 0.6, 0.42, 1.0, -0.3, 0.32, 0, 0, 0.3, 0.5, -0.45, 0.7, 0.2],
+  standing: (k) => [0, 1.02, 0.03, -0.06, k > 0 ? 0.1 : 0.02, k > 0 ? 1.44 : 1.41, k > 0 ? -0.15 : -0.4, 0.16, 0, 0, -0.12, 0, -1, 0.1, 0],
+  prone: (k) => [0, 0.17, 0.42, 1.27, k > 0 ? 0.1 : 0.02, k > 0 ? 0.36 : 0.33, k > 0 ? -0.33 : -0.56, 0.26, 0.05, 1.18, -1.0, 0, -1, 0.1, 0],
+  cheer: () => [0, 1.03, 0, -0.08, 0.42, 1.97, -0.1, 0.15, 0, 0, -0.08, 0.2, 0.9, 0.3, 0],
+};
+const GAITS = ['one', 'two', 'climb'], POLE = 1.55;
 const V = () => new THREE.Vector3();
 const a = V(), b = V(), dir = V(), side = V(), front = V(), knee = V(), hint = V(), shoulder = V();
 const basis = new THREE.Matrix4(), turn = new THREE.Quaternion();
@@ -178,7 +223,7 @@ function along(mesh, from, to, forward) {
 /** Zwei-Knochen-Kette: setzt beide Teile und liefert das wirklich erreichte Ende. */
 function limb(m1, m2, from, to, l1, l2, bend, forward) {
   dir.subVectors(to, from);
-  const len = Math.min(dir.length(), (l1 + l2) * 0.999);
+  const all = l1 + l2, raw = dir.length(), len = raw < all * 0.93 ? raw : all * (0.93 + 0.062 * (1 - Math.exp(-(raw / all - 0.93) / 0.062))); // Gelenke schnappen nie ganz durch
   dir.normalize();
   b.copy(from).addScaledVector(dir, len);
   const x = (l1 * l1 - l2 * l2 + len * len) / (2 * len), h = Math.sqrt(Math.max(0, l1 * l1 - x * x));
@@ -203,7 +248,7 @@ export class SkierModel {
     this.bib = new THREE.Mesh(vest ??= vestGeo()); this.chest = new THREE.Mesh(vest); this.chest.rotation.y = Math.PI;
     for (const m of [this.bib, this.chest]) m.scale.set(1.15, 1, 0.76);
     this.torso.add(this.bib, this.chest);
-    this.w = { stand: 1 }; this.stride = 0; this.lie = 0; this.effort = 0.8; this.vd = 0;
+    this.w = { stand: 1 }; this.goal = { stand: 1 }; this.stride = 0; this.lie = 0; this.effort = 0.8; this.vd = 0;
     scene.add(this.group);
   }
 
@@ -225,32 +270,42 @@ export class SkierModel {
     for (const m of [this.pelvis, this.torso, this.head, this.rifle, ...this.sides.flatMap((s) => [s.thigh, s.shin, s.ski, s.upper, s.fore])]) m.castShadow = on;
   }
 
+  /** Technik wählen: am Berg 2-1 mit Führarm, sonst 1-1, bei lockerem Tempo im Flachen 2-1 mit Armschwung. */
+  #gait(sk) {
+    const grade = sk.state === 'ski' && sk.track ? sk.track.gradeAt(sk.dist) : 0, g = this.gait;
+    if (grade > (g === 'climb' ? 0.035 : 0.06)) this.gait = 'climb';
+    else this.gait = this.effort < (g === 'two' ? 0.92 : 0.8) ? 'two' : 'one';
+    return this.gait;
+  }
+
   /** Haltung aus dem Rennzustand. `force` erzwingt eine Haltung, z. B. am Schießstand oder im Ziel. */
   pose(sk, dt, force) {
     let want = force ?? (sk.state === 'fallen' || sk.state === 'waiting' ? 'stand' : sk.braking || sk.ctl?.brake > 0.2 ? 'plow' : sk.pushing ? 'push' : sk.tuck || sk.ratio < 0.05 ? 'tuck' : 'skate');
     // Kurze Wechsel der Haltung ignorieren, sonst zucken Arme und Beine
     if (dt > 0 && !force && want !== this.want && sk.state === 'ski') { this.since = (this.since ?? 0) + dt; if (this.since < 0.22) want = this.want ?? want; else this.since = 0; } else this.since = 0;
     this.want = want;
-    const rate = dt > 0 ? 1 - Math.exp(-dt * 6) : 1;
-    this.w[want] ??= 0;
-    for (const n in this.w) {
-      this.w[n] += ((n === want ? 1 : 0) - this.w[n]) * rate;
-      if (this.w[n] < 0.004 && n !== want) delete this.w[n];
+    if (want === 'skate') want = this.#gait(sk);
+    const rate = dt > 0 ? 1 - Math.exp(-dt * (GAITS.includes(want) && GAITS.some((g) => g !== want && this.w[g]) ? 7 : 12)) : 1;
+    this.w[want] ??= 0; this.goal[want] ??= 0;
+    for (const n in this.w) { // zweistufig geglättet, damit auch der Beginn des Wechsels weich ist
+      this.goal[n] += ((n === want ? 1 : 0) - this.goal[n]) * rate;
+      this.w[n] += (this.goal[n] - this.w[n]) * rate;
+      if (this.w[n] < 0.002 && n !== want) { delete this.w[n]; delete this.goal[n]; }
     }
     this.lie += ((sk.state === 'fallen' ? 1 : 0) - this.lie) * Math.min(1, dt * 9);
     this.effort = dt > 0 ? this.effort + (Math.min(sk.ratio, 2) - this.effort) * Math.min(1, dt * 2.5) : sk.ratio;
-    this.stride += dt * (3.1 + this.effort * 1.9);
-    const t = this.stride + sk.phase, broad = this.broad ?? 1;
+    this.stride += dt * Math.PI * 2 * (0.5 + this.effort * 0.24) * (this.gait === 'climb' ? 1.08 : 1);
+    const t = this.stride + sk.phase, broad = this.broad ?? 1, lead = sk.bib % 2 ? 1 : -1;
     const sum = Object.values(this.w).reduce((x, y) => x + y, 0);
     const mix = this.sides.map(({ k }) => {
-      const out = new Array(14).fill(0);
-      for (const n in this.w) { const p = POSES[n](k, t); for (let i = 0; i < 14; i++) out[i] += (p[i] * this.w[n]) / sum; }
+      const out = new Array(15).fill(0);
+      for (const n in this.w) { const p = POSES[n](k, t, lead); for (let i = 0; i < 15; i++) out[i] += (p[i] * this.w[n]) / sum; }
       return out;
     });
     const [px, py, pz, lean] = mix[0];
     this.vd += (sk.vd - this.vd) * (dt > 0 ? Math.min(1, dt * 5) : 1);
-    const skating = (this.w.skate ?? 0) / sum, lying = (this.w.prone ?? 0) / sum;
-    const sway = -px * 0.55 - this.vd * 0.05, twist = px * 0.7;
+    const lying = (this.w.prone ?? 0) / sum;
+    const sway = -px * 0.6 - this.vd * 0.05, twist = -px * 0.55; // Schultern zeigen zum Gleitski
     this.pelvis.position.set(px, py, pz); this.pelvis.rotation.set(-lean * 0.35, 0, sway * 0.4);
     this.torso.position.set(px, py + 0.03, pz); this.torso.rotation.set(-lean, twist, sway, 'YXZ');
     this.torso.scale.set(broad, 1, broad);
@@ -262,11 +317,11 @@ export class SkierModel {
       const { k } = s, p = mix[i];
       // Bein
       a.set(px + k * 0.092 * broad, py - 0.04, pz);
-      const foot = shoulder.set(p[7] * k + skating * px * 0.55, p[8] + 0.17, p[9] + 0.03);
+      const foot = shoulder.set(p[7] * k, p[8] + 0.17, p[9] + 0.03);
       const end = limb(s.thigh, s.shin, a, foot, THIGH, SHIN, V0.set(k * 0.18, 0, -1), FORWARD);
       s.thigh.scale.set(broad, 1, broad); s.shin.scale.set(broad, 1, broad);
       s.ski.position.set(end.x, end.y - 0.17, end.z - 0.03);
-      s.ski.rotation.set(p[8] * 0.7, k * p[10], lying * k * 1.2);
+      s.ski.rotation.set(-p[8] * 0.6, k * p[10], lying * k * 1.2 + k * p[14]);
       // Arm und Stock
       a.set(k * 0.195, SPINE - 0.055, 0).applyMatrix4(this.torso.matrix);
       shoulder.set(p[4] * k, p[5], p[6]);
@@ -274,12 +329,16 @@ export class SkierModel {
       dir.subVectors(shoulder, a).normalize();
       const hand = limb(s.upper, s.fore, a, shoulder, UPPER, FORE, V0.set(k * 0.4, dir.z, -dir.y), FORWARD);
       s.pole.visible = !shooting;
-      if (!shooting) along(s.pole, V1.copy(hand), V2.set(hand.x + p[11] * k, hand.y + p[12], hand.z + p[13]), FORWARD);
+      if (!shooting) { // Stockspitze bleibt auf dem Schnee, statt darin zu verschwinden
+        const v = V2.set(p[11] * k, p[12], p[13]).normalize(), least = -(hand.y - 0.01) / POLE;
+        if (v.y < least) { const f = Math.sqrt(Math.max(0, 1 - least * least) / Math.max(1e-6, v.x * v.x + v.z * v.z)); v.set(v.x * f, least, v.z * f); }
+        along(s.pole, V1.copy(hand), v.add(hand), FORWARD);
+      }
     }
     // Gewehr: auf dem Rücken oder im Anschlag
     if (shooting) {
       const lying = (this.w.prone ?? 0) > (this.w.standing ?? 0);
-      this.rifle.position.set(0.06, lying ? 0.39 : 1.37, lying ? -0.3 : -0.13); this.rifle.quaternion.identity();
+      this.rifle.position.set(0.06, lying ? 0.39 : 1.47, lying ? -0.3 : -0.13); this.rifle.quaternion.identity();
     } else {
       this.rifle.position.set(0.03, 0.3, 0.2).applyMatrix4(this.torso.matrix);
       this.rifle.quaternion.copy(this.torso.quaternion).multiply(turn.setFromEuler(BACK));

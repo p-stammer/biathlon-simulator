@@ -115,7 +115,7 @@ export function updateEnergy(sk, ratio, dt) {
   sk.energy = clamp(sk.energy, 0, sk.cap);
   if (sk.energy <= 0.5) { if (!sk.blown) sk.cap = Math.max(35, sk.cap - 6); sk.blown = true; }
   else if (sk.energy > 20) sk.blown = false;
-  const hrTarget = 95 + 92 * clamp(ratio * 0.92, 0, 1.08);
+  const hrTarget = 95 + 78 * Math.min(1, ratio) + 27 * clamp((ratio - 1) / 0.6, 0, 1); // locker ~140, Renntempo 173, Sprint bis 200
   const tau = hrTarget > sk.pulse ? 14 : 44 - 0.25 * sk.athlete.skills.recovery;
   sk.pulse += ((hrTarget - sk.pulse) / tau) * dt;
   sk.work += ratio * ratio * dt;

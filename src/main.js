@@ -6,12 +6,17 @@ import { athleteScreen, createScreen, draftFor, homeScreen, menuScreen, moreScre
 import { check, exportCareer, loadCareer, saveCareer } from './ui/store.js';
 
 const app = document.getElementById('app');
-// iOS lässt bei Apps vom Startbildschirm teils einen Streifen in Höhe der Statusleiste frei, den keine Seite bemalen kann
-// (WebKit-Fehler 313800). Dann färben wir ihn passend ein und sparen den doppelten Abstand zum Home-Balken.
+// iOS lässt bei Apps vom Startbildschirm teils unten einen Streifen in Höhe der Statusleiste frei (WebKit-Fehler 313800).
+// Hintergrund dort immer dunkel, und die Rennszene reicht bis hinein, falls Safari es zulässt. Bedienelemente bleiben darüber.
+const probe = Object.assign(document.createElement('div'), { style: 'position:fixed;inset:0;visibility:hidden;pointer-events:none' });
+document.body.append(probe);
 const measure = () => {
-  const gap = navigator.standalone && innerHeight > innerWidth ? window.screen.height - innerHeight : 0;
-  document.documentElement.classList.toggle('letterbox', gap > 20 && gap < 120);
-  document.documentElement.classList.toggle('installed', !!navigator.standalone);
+  const root = document.documentElement, app = !!navigator.standalone, page = probe.offsetHeight;
+  const gap = app && innerHeight > innerWidth ? Math.max(0, window.screen.height - page) : 0, strip = gap > 20 && gap < 120;
+  root.classList.toggle('installed', app);
+  root.classList.toggle('letterbox', strip);
+  root.style.setProperty('--strip', `${strip ? gap : 0}px`);
+  root.dataset.view = app ? `${window.screen.height}/${innerHeight}/${page}/${Math.round(visualViewport?.height ?? 0)}` : '';
 };
 measure(); addEventListener('resize', measure); addEventListener('pageshow', measure);
 let career = loadCareer();

@@ -6,8 +6,8 @@ import { clamp } from './rng.js';
 /** pressure 0..1: wie viel gerade auf dem Spiel steht. */
 export function hitChance(athlete, position, { pulse = 150, pressure = 0, wind = 0 } = {}) {
   const r = athlete.skills[position] / 99;
-  let p = position === 'prone' ? 0.58 + 0.36 * r : 0.44 + 0.46 * r;
-  p -= Math.max(0, pulse - 155) * 0.0022;
+  let p = position === 'prone' ? 0.595 + 0.36 * r : 0.455 + 0.46 * r;
+  p -= Math.max(0, pulse - 140) * 0.0052;
   p -= pressure * 0.1 * (1 - athlete.skills.nerves / 99);
   p -= Math.abs(wind) * 0.05;
   return clamp(p, 0.2, 0.985);
@@ -38,18 +38,18 @@ export const ZONE = { standing: 1, prone: 0.39 };
 export function aimProfile(athlete, position, { pulse, pressure = 0 }) {
   const k = athlete.skills;
   const s = k[position] / 99;
-  const load = clamp((pulse - 110) / 72, 0, 1);
+  const load = clamp((pulse - 115) / 85, 0, 1); // 1 beim Maximalpuls von 200
   const nerves = 1 + 0.45 * pressure * (1 - k.nerves / 99);
   return {
     zone: ZONE[position],
-    amp: (position === 'standing' ? 2.45 : 0.86) * (2.05 - 1.52 * s) * (1 + 0.8 * load * (1 - 0.5 * s)) * nerves,
+    amp: (position === 'standing' ? 2.45 : 0.86) * (2.05 - 1.52 * s) * (0.85 + 1.9 * load ** 1.5 * (1 - 0.4 * s)) * nerves,
     floor: 0.36 + 0.2 * (1 - s), // was selbst mit angehaltenem Atem bleibt
     settle: 0.45 + 0.5 * (1 - s),
-    win: 1.5 + 1.5 * s - 0.7 * load,
+    win: 1.6 + 1.5 * s - 1.2 * load,
     load: loadTime(k.shootSpeed),
     setup: setupTime(k.shootSpeed),
-    breath: (position === 'standing' ? 1.2 : 0.6) * (0.7 + 0.5 * load),
-    pulseKick: 0.1 + 0.3 * load,
+    breath: (position === 'standing' ? 1.2 : 0.6) * (0.6 + 0.9 * load),
+    pulseKick: 0.06 + 0.4 * load,
     rate: 2 + 2 * load,
   };
 }

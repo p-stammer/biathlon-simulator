@@ -125,7 +125,7 @@ export function moreScreen(career, assist) {
     <h3>Gegner</h3>${seg('c-difficulty', Object.entries(DIFFICULTY).map(([k, v]) => [k, v.name]), career.difficulty)}
     <h3>Lenkhilfe in Kurven</h3>${seg('assist', [['1', 'An'], ['0', 'Aus']], assist ? '1' : '0')}</section>
   <section>${HELP}</section>
-  <section><h2>Spielstand</h2><p class="hint">Er liegt nur auf diesem Gerät.</p><div class="col"><button data-act="export">Spielstand sichern</button><label class="file">Spielstand laden<input type="file" accept="application/json,.json" data-import></label><button data-act="menu">Zum Hauptmenü</button></div></section>`);
+  <section><h2>Spielstand</h2><p class="hint">Er liegt nur auf diesem Gerät.${document.documentElement.dataset.view ? ` Bildschirm: ${document.documentElement.dataset.view}` : ''}</p><div class="col"><button data-act="export">Spielstand sichern</button><label class="file">Spielstand laden<input type="file" accept="application/json,.json" data-import></label><button data-act="menu">Zum Hauptmenü</button></div></section>`);
 }
 
 export function resultScreen(career, s) {

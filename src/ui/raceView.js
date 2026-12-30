@@ -166,7 +166,7 @@ export class RaceView {
       if (e.type === 'fall') this.#toast('Aus der Kurve geflogen!', 'bad');
       if (e.type === 'split') { this.board = { cp: e.split.cp, until: race.time + (e.split.cp.label.startsWith('Nach') ? 8 : 5) }; this.boardAt = 0; }
       if (e.type === 'split' && !race.massed) this.#toast(`${e.split.rank}. Zwischenzeit ${e.split.rank === 1 ? formatTime(e.split.net) : formatGap(e.split.gap)}`, e.split.rank <= 10 ? 'good' : '');
-      if (e.type === 'range-approach') this.#toast(`Schießstand: Bahn ${me.lane + 1}, ${me.series.position === 'prone' ? 'liegend' : 'stehend'}`);
+      if (e.type === 'range-approach') this.#toast(`Schießstand: Bahn ${race.stand.lanes - me.lane}, ${me.series.position === 'prone' ? 'liegend' : 'stehend'}`);
       if (e.type === 'range-in') this.#openRange(me);
       if (e.type === 'range-out') {
         this.#closeRange();
@@ -188,7 +188,7 @@ export class RaceView {
     this.root.classList.add('shooting');
     this.#ticker(me.series.position === 'prone' ? 'Liegendschießen' : 'Stehendschießen');
     this.range = new RangeGame({ canvas: box.querySelector('canvas'), trigger: box.querySelector('.trigger'), race: this.race, skier: me });
-    const css = getComputedStyle(document.documentElement);
+    const css = getComputedStyle(this.root);
     this.range.inset = (document.documentElement.classList.contains('installed') ? 56 : 42) + (parseFloat(css.getPropertyValue('--sat')) || 0);
     this.range.insetBottom = parseFloat(css.getPropertyValue('--sab')) || 0;
   }
@@ -225,7 +225,7 @@ export class RaceView {
     h.draft.hidden = me.draft < 0.04 || me.state !== 'ski';
     h.draft.querySelector('em').style.width = `${Math.min(100, me.draft * 250)}%`;
     set(h.pulse.querySelector('b'), `${Math.round(me.pulse)}`);
-    h.pulse.dataset.zone = me.pulse < 145 ? 'low' : me.pulse < 168 ? 'mid' : 'high';
+    h.pulse.dataset.zone = me.pulse < 150 ? 'low' : me.pulse < 176 ? 'mid' : 'high';
     h.pulse.querySelector('i').style.animationDuration = `${(60 / me.pulse).toFixed(2)}s`;
     let limit = 99;
     for (let x = 0; x < me.v * 2.5; x += 4) limit = Math.min(limit, Math.sqrt(cornerLimit(me.track, me.dist + x, me.phys.grip) ** 2 + 2 * 2.2 * x));
