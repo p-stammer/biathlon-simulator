@@ -18,12 +18,14 @@ export const POOLS = {
   technique: 'Technik & Regeneration',
 };
 
+/** Alle Werte starten bei `base`, dazu kommen `free` Punkte. Wer einen Wert senkt, bekommt Punkte zurück. */
 export const CLASSES = {
-  talent: { name: 'Junges Talent', age: 20, points: 120, cap: 75, dev: 1.6, info: 'Wenige Punkte, entwickelt sich aber am schnellsten.' },
-  pro: { name: 'Routinier', age: 25, points: 205, cap: 84, dev: 1.0, info: 'Solide im Weltcup, noch Luft nach oben.' },
-  star: { name: 'Weltstar', age: 28, points: 300, cap: 94, dev: 0.6, info: 'Siegfähig ab dem ersten Rennen, kaum noch Entwicklung.' },
+  talent: { name: 'Junges Talent', age: 20, base: 60, free: 15, cap: 90, info: 'Startet schwächer, entwickelt sich aber am schnellsten.' },
+  pro: { name: 'Routinier', age: 25, base: 70, free: 20, cap: 93, info: 'Solide im Weltcup, noch Luft nach oben.' },
+  star: { name: 'Weltstar', age: 28, base: 80, free: 25, cap: 97, info: 'Siegfähig ab dem ersten Rennen, kaum noch Entwicklung.' },
 };
-export const BASE_RATING = 45;
+export const MIN_RATING = 35;
+export const pointsLeft = (klass, skills) => CLASSES[klass].free - ATTRS.reduce((s, a) => s + skills[a.key] - CLASSES[klass].base, 0);
 
 export function overall(skills) {
   return ATTRS.reduce((sum, a) => sum + a.weight * skills[a.key], 0);

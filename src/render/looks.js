@@ -1,9 +1,11 @@
 // Aussehen eines Athleten. Zufällig, aber je Athlet immer gleich. Es bildet echte Personen nicht nach.
-export const HAIR = { blond: '#e3c07a', hellbraun: '#a9764a', braun: '#5e3b26', schwarz: '#231b1a', rot: '#b4532a' };
-export const HEADWEAR = { muetze: 'Mütze', stirnband: 'Stirnband', kappe: 'Kappe' };
-const SKIN = ['#f3cfae', '#eec09b', '#f7d9bf', '#dba783', '#c48a62'];
-const LENS = ['#ff8a1f', '#2b2f3f', '#2fb7d6', '#d63a8a', '#f2cf1d'];
-const SKIS = ['#ffffff', '#d6173a', '#f2cf1d', '#17a35b', '#0a47c2', '#ff7a1a', '#16181f'];
+export const HAIR = { blond: '#e3c07a', hellbraun: '#a9764a', braun: '#5e3b26', schwarz: '#231b1a', rot: '#b4532a', grau: '#a9adb5' };
+export const STYLES = { kurz: 'Kurz', glatze: 'Glatze', locken: 'Locken', lang: 'Lang offen', zopf: 'Pferdeschwanz', dutt: 'Dutt', zoepfe: 'Zwei Zöpfe' };
+export const BEARDS = { ohne: 'Kein Bart', kurz: 'Kurz', lang: 'Lang', schnauzer: 'Schnauzer', kinn: 'Kinnbart' };
+export const HEADWEAR = { muetze: 'Mütze', stirnband: 'Stirnband', kappe: 'Kappe', ohne: 'Ohne' };
+export const SKIN = { hell: '#f7d9bf', rosig: '#f3cfae', mittel: '#eec09b', gebraeunt: '#dba783', dunkel: '#8d5b3e' };
+export const LENS = { ohne: null, orange: '#ff8a1f', schwarz: '#2b2f3f', blau: '#2fb7d6', pink: '#d63a8a', gelb: '#f2cf1d' };
+export const SKIS = { weiss: '#ffffff', rot: '#d6173a', gelb: '#f2cf1d', gruen: '#17a35b', blau: '#0a47c2', orange: '#ff7a1a', schwarz: '#16181f' };
 
 // Hauptfarbe, Zweitfarbe, Hose
 const SUITS = {
@@ -23,11 +25,13 @@ export function looksOf(a) {
   const own = a.looks ?? {};
   return {
     suit, trim, legs,
-    skin: pick(SKIN, 1), hair: HAIR[own.hair] ?? pick(Object.values(HAIR), 2),
-    headwear: own.headwear ?? pick(Object.keys(HEADWEAR), 3),
-    long: own.long ?? (a.gender === 'f' ? pick([true, true, true, false], 4) : pick([false, false, false, false, true], 4)),
-    beard: a.gender === 'm' && (own.beard ?? pick([true, false, false], 5)),
-    lens: pick([...LENS, null], 6), skis: pick(SKIS, 7), poles: pick(['#333c4d', '#d6173a', '#eef2f8', '#0a47c2'], 8),
+    skin: SKIN[own.skin] ?? pick(Object.values(SKIN).slice(0, 4), 1),
+    hair: HAIR[own.hair] ?? pick(Object.values(HAIR).slice(0, 5), 2),
+    style: own.style ?? (own.long ? 'zopf' : pick(a.gender === 'f' ? ['zopf', 'zopf', 'zoepfe', 'dutt', 'lang', 'kurz'] : ['kurz', 'kurz', 'kurz', 'locken', 'glatze', 'lang'], 4)),
+    beard: a.gender === 'f' ? 'ohne' : own.beard || (a.looks ? 'ohne' : pick(['ohne', 'ohne', 'ohne', 'kurz', 'kurz', 'lang', 'schnauzer', 'kinn'], 5)),
+    headwear: own.headwear ?? pick(['muetze', 'stirnband', 'kappe'], 3),
+    lens: own.lens ? LENS[own.lens] : pick(Object.values(LENS), 6),
+    skis: SKIS[own.skis] ?? pick(Object.values(SKIS), 7), poles: pick(['#333c4d', '#d6173a', '#eef2f8', '#0a47c2'], 8),
     tall: a.height / 180, broad: Math.sqrt(a.weight / (a.height / 100) ** 2 / 22.5),
   };
 }

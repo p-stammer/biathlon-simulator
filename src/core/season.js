@@ -1,5 +1,5 @@
 import { Rng, clamp } from './rng.js';
-import { ATTRS, BASE_RATING, CLASSES, devFactor, overall, pointCost } from './attributes.js';
+import { ATTRS, CLASSES, POOLS, devFactor, overall, pointCost } from './attributes.js';
 import { FORMATS, Race } from './race.js';
 import { VENUES } from '../data/venues.js';
 import { NATIONS, buildField, fullName, makeAthlete } from '../data/roster.js';
@@ -22,10 +22,14 @@ export const OFFSEASON = ['Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober
 
 /** Trainingspläne: Punkte für den gewählten Schwerpunkt und Wirkung auf die Ermüdung. */
 export const PLANS = {
-  rest: { name: 'Regeneration', info: 'Erholen, kaum Trainingsreiz', week: { points: 0.3, fatigue: -38 }, month: { points: 1, fatigue: -40 } },
-  light: { name: 'Leichtes Training', info: 'Guter Mittelweg', week: { points: 1.2, fatigue: -22 }, month: { points: 3, fatigue: -8 } },
-  hard: { name: 'Hartes Training', info: 'Viele Punkte, macht müde', week: { points: 3, fatigue: 5 }, month: { points: 6, fatigue: 24 } },
+  rest: { name: 'Regeneration', gain: 'Geringe Verbesserung', info: 'Erholen, kaum Trainingsreiz', week: { points: 0.3, fatigue: -38 }, month: { points: 1, fatigue: -40 } },
+  light: { name: 'Leichtes Training', gain: 'Mittlere Verbesserung', info: 'Guter Mittelweg', week: { points: 1.2, fatigue: -22 }, month: { points: 3, fatigue: -8 } },
+  hard: { name: 'Hartes Training', gain: 'Starke Verbesserung', info: 'Harter Reiz, macht müde', week: { points: 3, fatigue: 5 }, month: { points: 6, fatigue: 24 } },
 };
+
+/** Verteilung der Trainingswirkung: Der Schwerpunkt wächst schnell, der Rest deutlich langsamer. */
+export const FOCUS = { balanced: 'Ausgewogen', ...POOLS };
+const SHARE = { focus: 0.85, side: 0.2, balanced: 0.42 };
 
 const POINTS = [90, 75, 65, 55, 50, 45, 41, 37, 34, 31];
 /** IBU-Punkte: bis Platz 40, im Massenstart ab Platz 21 in Zweierschritten bis Platz 30. */
@@ -57,7 +61,6 @@ export function createCareer({ first, last, nation, gender, klass, height, weigh
   return career;
 }
 
-export const budgetUsed = (skills) => ATTRS.reduce((s, a) => s + skills[a.key] - BASE_RATING, 0);
 export const getPlayer = (career) => career.athletes.find((a) => a.isPlayer);
 export const seasonLabel = (career) => `${career.year}/${String(career.year + 1).slice(2)}`;
 const rngFor = (career) => new Rng(career.seed * 31 + career.tick++ * 7919);
@@ -83,10 +86,15 @@ export function trainingPreview(career, plan) {
 }
 
 /** Eine Trainingseinheit (Monat in der Vorbereitung, Woche in der Saison), danach geht es weiter. */
-export function train(career, plan, pool) {
+export function train(career, plan, focus) {
   const p = getPlayer(career);
   const t = trainingPreview(career, plan);
-  career.pools[pool] += t.points;
+  const gains = {};
+  for (const pool in POOLS) {
+    gains[pool] = t.points * (focus === 'balanced' ? SHARE.balanced : pool === focus ? SHARE.focus : SHARE.side);
+    career.pools[pool] += gains[pool];
+  }
+  pushNews(career, `Training: ${Object.keys(POOLS).map((k) => `${POOLS[k]} +${gains[k].toFixed(1).replace('.', ',')}`).join(', ')}.`);
   p.fatigue = clamp(p.fatigue + t.fatigue, 0, 100);
   for (const a of career.athletes) if (!a.isPlayer) a.fatigue = clamp(a.fatigue - 24, 4, 100);
   if (career.phase === 'offseason') {

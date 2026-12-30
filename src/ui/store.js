@@ -7,7 +7,6 @@ export function loadCareer() {
 export function saveCareer(career) {
   try { localStorage.setItem(KEY, JSON.stringify(career)); return true; } catch { return false; }
 }
-export const clearCareer = () => localStorage.removeItem(KEY);
 
 export function check(data) {
   if (!data || data.version !== SAVE_VERSION || !Array.isArray(data.athletes) || !data.athletes.some((a) => a.isPlayer)) return null;

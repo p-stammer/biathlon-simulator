@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { CLASSES, pointsLeft } from '../src/core/attributes.js';
+import { skills } from './helpers.js';
 import { applyRace, buildRace, getPlayer, train, trainingPreview, upgrade } from '../src/core/season.js';
 import { make } from './season-player.js';
 
@@ -22,5 +24,21 @@ test('Hartes Training: mehr Punkte, mehr Ermüdung; Punkte lassen sich einlösen
   train(c, 'hard', 'fitness');
   assert.ok(upgrade(c, 'endurance'));
   assert.equal(getPlayer(c).skills.endurance, 61);
-  assert.equal(upgrade(c, 'prone'), false);
+  while (upgrade(c, 'prone'));
+  assert.ok(c.pools.shooting < 1); // nie mehr ausgeben als vorhanden
+});
+
+test('Schwerpunkt wächst schnell, der Rest langsam, ausgewogen gleichmäßig', () => {
+  const a = make(60), b = make(60);
+  train(a, 'hard', 'shooting');
+  assert.ok(a.pools.shooting > 3 * a.pools.fitness && a.pools.fitness > 0 && a.pools.technique > 0);
+  train(b, 'hard', 'balanced');
+  assert.ok(b.pools.fitness === b.pools.shooting && b.pools.shooting === b.pools.technique);
+});
+
+test('Startpunkte: gleicher Grundwert, freie Punkte, Senken gibt zurück', () => {
+  const s = skills(CLASSES.talent.base);
+  assert.equal(pointsLeft('talent', s), 15);
+  s.prone = 35;
+  assert.equal(pointsLeft('talent', s), 40);
 });
