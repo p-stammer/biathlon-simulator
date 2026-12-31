@@ -128,6 +128,10 @@ export class RangeGame {
     const disc = (x, y, r, fill) => { g.beginPath(); g.arc(x, y, r, 0, TAU); if (fill) { g.fillStyle = fill; g.fill(); } };
     g.clearRect(0, 0, W, H);
     if (this.phase === 'setup') { this.#status(g, W, H, d, q); this.#strip(g, cx, d, false); return; }
+    // Abgedunkelter Rand wie beim Blick durch die Visierung.
+    const shade = g.createRadialGradient(cx, cy, u * 1.7, cx, cy, u * 4.5);
+    shade.addColorStop(0, '#08162811'); shade.addColorStop(1, '#06172de8');
+    g.fillStyle = shade; g.fillRect(0, 0, W, H);
     // Scheibenkasten: weißes Stahlblech, die Nachbarscheiben ragen ins Bild
     const plate = g.createLinearGradient(0, cy - u * 1.85 * 1.03, 0, cy + u * 1.85 * 1.03);
     plate.addColorStop(0, '#ffffff'); plate.addColorStop(1, '#dfe7f2');
@@ -137,6 +141,8 @@ export class RangeGame {
     for (let i = 0; i < 5; i++) {
       const x = cx + (i - this.view) * PITCH * u, hit = s.hits[i] && !(f?.target === i && f.t < 0.08);
       if (x < -u * 1.2 || x > W + u * 1.2) continue;
+      disc(x, cy, u + 5 * d, '#aebed0');
+      disc(x, cy, u + 3 * d, '#ffffff');
       disc(x, cy, u, hit ? '#ffffff' : '#10192b');
       if (hit) { g.lineWidth = 3 * d; g.strokeStyle = '#10192b'; g.stroke(); }
       else if (!this.standing) { g.lineWidth = 1.5 * d; g.strokeStyle = '#7f93b5'; disc(x, cy, u * q.zone); g.stroke(); } // liegend zählt nur die Mitte
@@ -155,8 +161,10 @@ export class RangeGame {
       }
       // Während des Schwenks bewegt sich die Reihe unter dem Visier
       const [px, py] = this.point(), x = cx + px * u, y = cy + py * u;
-      g.strokeStyle = this.held >= 0 ? '#0a47c2' : '#0a47c299';
-      g.lineWidth = 5 * d; disc(x, y, u * 1.28); g.stroke();
+      g.strokeStyle = '#071a32bb';
+      g.lineWidth = 7 * d; disc(x, y, u * 1.28); g.stroke();
+      g.strokeStyle = this.held >= 0 ? '#22d8c1' : '#367da8';
+      g.lineWidth = 3 * d; disc(x, y, u * 1.28); g.stroke();
       g.lineWidth = 2 * d; g.beginPath();
       for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { g.moveTo(x + a * u * 1.28, y + b * u * 1.28); g.lineTo(x + a * u * 1.7, y + b * u * 1.7); }
       g.stroke(); disc(x, y, 4 * d, '#ffd60a');
@@ -170,11 +178,11 @@ export class RangeGame {
   #strip(g, cx, d, over) {
     const s = this.series, top = (this.inset ?? 0) * d + 34 * d;
     const disc = (x, y, r, fill) => { g.beginPath(); g.arc(x, y, r, 0, TAU); g.fillStyle = fill; g.fill(); };
-    g.fillStyle = '#0d1628d9'; g.beginPath(); g.roundRect(cx - 112 * d, top - 22 * d, 224 * d, (s.spares ? 92 : 72) * d, 12 * d); g.fill();
+    g.fillStyle = '#071a32ed'; g.beginPath(); g.roundRect(cx - 112 * d, top - 22 * d, 224 * d, (s.spares ? 92 : 72) * d, 12 * d); g.fill();
     for (let i = 0; i < 5; i++) {
       const x = cx + (i - 2) * 38 * d, now = i === this.target && !over;
       disc(x, top, 13 * d, s.hits[i] ? '#ffffff' : '#10192b');
-      g.lineWidth = (now ? 4 : 2) * d; g.strokeStyle = now ? '#ffd60a' : '#ffffff'; g.stroke();
+      g.lineWidth = (now ? 4 : 2) * d; g.strokeStyle = now ? '#53f2d3' : '#ffffff'; g.stroke();
       if (s.shots.length > i && !s.hits[i]) {
         g.strokeStyle = '#ff5470'; g.lineWidth = 3 * d; g.beginPath();
         g.moveTo(x - 5 * d, top - 5 * d); g.lineTo(x + 5 * d, top + 5 * d); g.moveTo(x + 5 * d, top - 5 * d); g.lineTo(x - 5 * d, top + 5 * d); g.stroke();
@@ -191,10 +199,10 @@ export class RangeGame {
     const left = 20 * d, by = H - 74 * d - (this.insetBottom ?? 0) * d, bw = W - 170 * d;
     const calm = this.held > q.settle * 1.2 && this.held < q.win, air = this.held < 0 ? 1 : Math.max(0, 1 - this.held / (q.win + 1.2));
     const label = this.lock > 0 ? (this.phase === 'setup' ? (this.standing ? 'Stehend anlegen' : 'Liegend anlegen') : 'Nachladen') : this.held < 0 ? 'Zielen: Finger auflegen' : calm ? 'Jetzt ruhig' : this.held < q.win ? 'Beruhigt sich' : 'Luft wird knapp';
-    g.fillStyle = '#0d1628d9'; g.beginPath(); g.roundRect(left - 10 * d, by - 32 * d, bw + 20 * d, 86 * d, 12 * d); g.fill();
-    g.textAlign = 'left'; g.font = `600 ${15 * d}px Barlow,sans-serif`; g.fillStyle = '#ffffff'; g.fillText(label, left, by - 10 * d);
+    g.fillStyle = '#071a32ed'; g.beginPath(); g.roundRect(left - 10 * d, by - 32 * d, bw + 20 * d, 86 * d, 12 * d); g.fill();
+    g.textAlign = 'left'; g.font = `600 ${15 * d}px Barlow,sans-serif`; g.fillStyle = '#ffffff'; g.fillText(label, left, by - 10 * d, bw);
     g.fillStyle = '#ffffff33'; g.fillRect(left, by, bw, 16 * d);
-    g.fillStyle = this.held < 0 ? '#7f93b5' : calm ? '#25b36b' : this.held < q.win ? '#5d8be6' : '#d6173a'; g.fillRect(left, by, bw * air, 16 * d);
+    g.fillStyle = this.held < 0 ? '#7f93b5' : calm ? '#53f2d3' : this.held < q.win ? '#5d8be6' : '#d6173a'; g.fillRect(left, by, bw * air, 16 * d);
     g.beginPath(); g.arc(left + 8 * d, by + 36 * d, (5 + 3 * Math.exp(-this.beat * 5)) * d, 0, TAU); g.fillStyle = '#d6173a'; g.fill();
     g.fillStyle = '#ffffff'; g.fillText(`Puls ${Math.round(this.skier.pulse)}`, left + 24 * d, by + 41 * d);
   }

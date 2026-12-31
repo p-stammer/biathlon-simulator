@@ -18,6 +18,10 @@ export function merge(parts) {
     g.applyMatrix4(m);
     for (const v of g.attributes.position.array) pos.push(v);
     for (const v of g.attributes.normal.array) nor.push(v);
+    if (g.attributes.color) {
+      for (const v of g.attributes.color.array) col.push(v);
+      continue;
+    }
     const n = g.attributes.position.count, span = p.geo.type === 'LatheGeometry' ? 6 : 3; // gedrehte Körper vierecksweise färben, sonst zackt die Kante
     if (!local) c.set(p.color);
     for (let i = 0; i < n; i++) {

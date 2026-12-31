@@ -1,8 +1,10 @@
-import { CLASSES, MIN_RATING, pointsLeft } from './core/attributes.js';
-import { applyRace, buildRace, createCareer, newSeason, playerStarts, standings, train, upgrade } from './core/season.js';
+import { setSound } from './ui/audio.js';
+import { ATTRS, CLASSES, MIN_RATING, pointsLeft } from './core/attributes.js';
+import { applyRace, buildRace, createCareer, getPlayer, newSeason, playerStarts, rivalOf, standings, train, upgrade } from './core/season.js';
+import { ceremony } from './render/podium.js';
 import { AvatarPreview } from './render/preview.js';
 import { RaceView } from './ui/raceView.js';
-import { athleteScreen, createScreen, draftFor, homeScreen, menuScreen, moreScreen, resultScreen, splashScreen, tableScreen } from './ui/screens.js';
+import { athleteScreen, createScreen, draftFor, homeScreen, menuScreen, moreScreen, resultScreen, tableScreen } from './ui/screens.js';
 import { check, exportCareer, loadCareer, saveCareer } from './ui/store.js';
 
 const app = document.getElementById('app');
@@ -19,22 +21,26 @@ const measure = () => {
   root.dataset.view = app ? `${window.screen.height}/${innerHeight}/${page}/${Math.round(visualViewport?.height ?? 0)}` : '';
 };
 measure(); addEventListener('resize', measure); addEventListener('pageshow', measure);
-let career = loadCareer();
+let career = loadCareer(), closeCeremony;
 let result = null, view = null, busy = false, preview = null;
-let screen = 'splash'; // splash, menu, help, create, career
+let screen = 'menu', stage = 0, edit = null;
 const ui = { tab: 'home', plan: 'light', focus: 'balanced', table: 'total', leg: 3, assist: localStorage.getItem('biathlon-lenkhilfe') !== '0' };
-const draft = { first: '', last: '', gender: 'm', nation: 'GER', klass: 'pro', height: 181, weight: 75, skills: draftFor('pro'), length: 'medium', difficulty: 'normal', looks: { style: 'kurz', hair: 'braun', beard: 'ohne', headwear: 'stirnband', lens: 'ohne', skin: 'rosig', skis: 'rot' } };
+const draft = { first: '', last: '', gender: 'm', nation: 'GER', klass: 'pro', height: 181, weight: 75, skills: draftFor('pro'), length: 'medium', difficulty: 'normal', looks: { style: 'kurz', hair: 'braun', beard: 'ohne', headwear: 'stirnband', lens: 'orange', skin: 'rosig', skis: 'rot' } };
 
 function render(keepScroll = true) {
   const y = scrollY;
+  closeCeremony?.();
+  closeCeremony = null;
   app.className = '';
-  app.innerHTML = screen === 'splash' ? splashScreen() : screen === 'menu' || screen === 'help' ? menuScreen(career, screen) : screen === 'create' ? createScreen(draft)
+  app.innerHTML = screen === 'menu' || screen === 'help' ? menuScreen(career, screen) : edit ? createScreen(edit, 1, true) : screen === 'create' ? createScreen(draft, stage)
     : result ? resultScreen(career, result)
     : ui.tab === 'athlete' ? athleteScreen(career) : ui.tab === 'table' ? tableScreen(career, ui.table) : ui.tab === 'more' ? moreScreen(career, ui.assist) : homeScreen(career, ui);
-  if (screen === 'create') {
+  if (edit || (screen === 'create' && stage === 1)) {
     preview ??= new AvatarPreview();
-    preview.mount(app.querySelector('[data-preview]'), draft);
+    preview.mount(app.querySelector('[data-preview]'), edit ?? draft);
   } else if (preview) { preview.dispose(); preview = null; }
+  const podium = app.querySelector('[data-podium]');
+  if (podium) closeCeremony = ceremony(podium, career, result);
   scrollTo(0, keepScroll ? y : 0);
 }
 const go = (to) => { screen = to; render(false); };
@@ -55,7 +61,7 @@ function startRace() {
   const race = buildRace(career, true, Number(ui.leg));
   const leader = standings(career)[0];
   document.body.classList.add('racing');
-  view = new RaceView(app, race, { yellowId: leader.points.total ? leader.id : null, assist: ui.assist, onDone: (race) => finishRace(race) });
+  view = new RaceView(app, race, { rivalId: rivalOf(career).id, yellowId: leader.points.total ? leader.id : null, assist: ui.assist, onDone: (race) => finishRace(race) });
   window.__view = view; // für automatische Tests
 }
 
@@ -86,7 +92,30 @@ const actions = {
   menu() { go('menu'); },
   help() { go('help'); },
   resume() { ui.tab = 'home'; go('career'); },
-  create() { go('create'); },
+  create() { stage = 0; go('create'); },
+  'edit-look'() {
+    const p = getPlayer(career);
+    edit = { ...draft, ...p, looks: { ...p.looks } };
+    render(false);
+  },
+  'cancel-look'() { edit = null; render(false); },
+  'save-look'() { getPlayer(career).looks = edit.looks; edit = null; commit(false); },
+  next() { stage++; render(false); },
+  prev() { if (stage === 0) return go('menu'); stage--; render(false); },
+  reset() { draft.skills = draftFor(draft.klass); render(); },
+  fill() {
+    // Bereits verteilte Punkte bleiben erhalten. Am Limit einen Wert überspringen.
+    let left = pointsLeft(draft.klass, draft.skills);
+    while (left > 0) {
+      const available = ATTRS.filter(({ key }) => draft.skills[key] < CLASSES[draft.klass].cap);
+      if (!available.length) break;
+      for (const { key } of available) {
+        draft.skills[key]++;
+        if (--left === 0) break;
+      }
+    }
+    render();
+  },
   start(button) {
     if (career && !button.dataset.sure) { button.dataset.sure = '1'; button.textContent = 'Alte Karriere überschreiben?'; return; }
     career = createCareer(draft); result = null; ui.tab = 'home'; screen = 'career'; commit(false);
@@ -110,7 +139,6 @@ function step(key, by) {
 
 app.addEventListener('click', (e) => {
   if (view) return;
-  if (screen === 'splash') return go('menu');
   const b = e.target.closest('button');
   if (!b || b.disabled) return;
   const { act, tab, set, value, up } = b.dataset;
@@ -120,8 +148,9 @@ app.addEventListener('click', (e) => {
   else if (b.dataset.step && e.detail === 0) step(b.dataset.step, Number(b.dataset.by)); // Tastatur
   else if (set === 'c-length') { career.length = value; commit(); }
   else if (set === 'c-difficulty') { career.difficulty = value; commit(); }
+  else if (set === 'sound') { setSound(value === '1'); render(); }
   else if (set === 'assist') { ui.assist = value === '1'; localStorage.setItem('biathlon-lenkhilfe', value); render(); }
-  else if (b.dataset.look) { draft.looks[b.dataset.look] = value; render(); }
+  else if (b.dataset.look) { (edit ?? draft).looks[b.dataset.look] = value; render(); }
   else if (set && screen === 'career') { ui[set] = value; render(); }
   else if (set) {
     draft[set] = value;
@@ -148,14 +177,16 @@ app.addEventListener('input', (e) => {
   if (!f || screen !== 'create') return;
   draft[f] = e.target.type === 'range' ? Number(e.target.value) : e.target.value;
   if (e.target.type === 'text') {
-    const left = pointsLeft(draft.klass, draft.skills);
-    app.querySelector('[data-act=start]').disabled = left > 0 || !draft.first.trim() || !draft.last.trim();
+    app.querySelector('[data-act=next]').disabled = !draft.first.trim() || !draft.last.trim();
   }
   if (e.target.type === 'range') e.target.previousElementSibling.textContent = `${draft[f]} ${f === 'height' ? 'cm' : 'kg'}`;
   if (e.target.type === 'range') preview?.show(draft);
 });
 app.addEventListener('change', async (e) => {
-  if (e.target.matches?.('[data-import]')) {
+  if (e.target.matches?.('[data-rival]')) {
+    career.rivalId = e.target.value;
+    commit();
+  } else if (e.target.matches?.('[data-import]')) {
     const file = e.target.files[0];
     const data = file && check(await file.text().then(JSON.parse).catch(() => null));
     if (data) { career = data; result = null; ui.tab = 'home'; screen = 'career'; commit(false); } else e.target.parentElement.firstChild.textContent = 'Datei passt nicht, andere wählen';
@@ -164,5 +195,4 @@ app.addEventListener('change', async (e) => {
 
 document.addEventListener('gesturestart', (e) => e.preventDefault()); // kein Zoomen mitten im Rennen
 render(false);
-setTimeout(() => { if (screen === 'splash') go('menu'); }, 2200);
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js');

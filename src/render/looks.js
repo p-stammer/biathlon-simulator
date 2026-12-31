@@ -5,6 +5,7 @@ export const BEARDS = { ohne: 'Kein Bart', kurz: 'Kurz', lang: 'Lang', schnauzer
 export const HEADWEAR = { muetze: 'Mütze', stirnband: 'Stirnband', kappe: 'Kappe', ohne: 'Ohne' };
 export const SKIN = { hell: '#f7d9bf', rosig: '#f3cfae', mittel: '#eec09b', gebraeunt: '#dba783', dunkel: '#8d5b3e' };
 export const LENS = { ohne: null, orange: '#ff8a1f', schwarz: '#2b2f3f', blau: '#2fb7d6', pink: '#d63a8a', gelb: '#f2cf1d' };
+export const KITS = { team: 'Nationalteam', polar: 'Polarlicht', lava: 'Abendrot' };
 export const SKIS = { weiss: '#ffffff', rot: '#d6173a', gelb: '#f2cf1d', gruen: '#17a35b', blau: '#0a47c2', orange: '#ff7a1a', schwarz: '#16181f' };
 
 // Hauptfarbe, Zweitfarbe, Hose
@@ -21,8 +22,9 @@ export function looksOf(a) {
   let h = 2166136261;
   for (const c of a.id) h = Math.imul(h ^ c.codePointAt(0), 16777619);
   const pick = (list, salt) => list[(Math.imul(h ^ (salt * 2654435761), 1597334677) >>> 8) % list.length];
-  const [suit, trim, legs] = SUITS[a.nation];
   const own = a.looks ?? {};
+  const [suit, trim, legs] = own.kit === 'polar' ? ['#103252', '#28e6ca', '#0a1a34']
+    : own.kit === 'lava' ? ['#6b1748', '#ff8152', '#291638'] : SUITS[a.nation];
   return {
     suit, trim, legs,
     skin: SKIN[own.skin] ?? pick(Object.values(SKIN).slice(0, 4), 1),

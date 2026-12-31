@@ -238,6 +238,32 @@ export function buildRace(career, manual, relayLeg = 3) {
   });
 }
 
+/** Persönlicher Vergleich. Ohne Auswahl zählt der erste ähnlich starke Gegner im gemeinsamen Feld. */
+export function rivalOf(career) {
+  const others = career.athletes.filter((a) => !a.isPlayer);
+  const chosen = others.find((a) => a.id === career.rivalId);
+  if (chosen) return chosen;
+  const level = overall(getPlayer(career).skills);
+  const starters = others.filter((a) => career.event?.team.includes(a.id));
+  const candidates = starters.length ? starters : others;
+  return candidates.sort((a, b) => Math.abs(overall(a.skills) - level) - Math.abs(overall(b.skills) - level))[0];
+}
+
+// Alle gemeinsamen Einzelstarts zählen, auch wenn man später den Rivalen wechselt.
+function recordDuels(career, rows, me) {
+  career.rivalId = rivalOf(career).id;
+  career.duels ??= {};
+  for (const r of rows) {
+    if (r.me) continue;
+    const d = career.duels[r.id] ??= { wins: 0, losses: 0, gap: 0, misses: 0, otherMisses: 0 };
+    if (me.rank < r.rank) d.wins++;
+    else d.losses++;
+    d.gap += me.net - r.net;
+    d.misses += me.misses;
+    d.otherMisses += r.misses;
+  }
+}
+
 /** Übernimmt das Ergebnis: Punkte, Ermüdung, Trainerurteil, Medaillen, nächster Termin. */
 export function applyRace(career, race) {
   const event = currentEvent(career);
@@ -255,7 +281,7 @@ export function applyRace(career, race) {
   }
 
   if (race.teams) {
-    summary.rows = res.map((r) => ({ rank: r.rank, nation: r.nation, name: r.team.name, net: r.net, gap: r.gap, misses: r.misses, spares: r.spares, me: r.team.legs.some((l) => l.athlete.isPlayer) }));
+    summary.rows = res.map((r) => ({ rank: r.rank, nation: r.nation, name: r.team.name, representative: (r.team.legs.find((l) => l.athlete.isPlayer) ?? r.team.legs[0]).athlete.id, net: r.net, gap: r.gap, misses: r.misses, spares: r.spares, me: r.team.legs.some((l) => l.athlete.isPlayer) }));
     summary.playerRank = summary.rows.find((r) => r.me)?.rank ?? null;
   } else {
     career.event.results[format] = res.map((r) => ({ id: r.athlete.id, rank: r.rank, gap: r.gap }));
@@ -271,6 +297,7 @@ export function applyRace(career, race) {
     }
     summary.rows = res.map((r) => ({ rank: r.rank, id: r.athlete.id, nation: r.nation, name: fullName(r.athlete), net: r.net, gap: r.gap, misses: r.misses, shoots: r.shoots.map((s) => s.misses), me: !!r.athlete.isPlayer }));
     const mine = summary.rows.find((r) => r.me);
+    if (mine) recordDuels(career, summary.rows, mine);
     if (mine) { summary.playerRank = mine.rank; summary.points = event.champs ? 0 : worldCupPoints(mine.rank, format); }
   }
   if (summary.playerRank) {
@@ -341,6 +368,8 @@ export function newSeason(career) {
     next.fatigue = 10;
     return next;
   });
+  career.duels = {};
+  if (!career.athletes.some((a) => a.id === career.rivalId)) delete career.rivalId;
   career.phase = 'offseason';
   career.block = 0;
   career.eventIndex = 0;

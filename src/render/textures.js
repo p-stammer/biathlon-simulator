@@ -34,12 +34,21 @@ export function snowTexture() {
 /** Präparierte Bahn: feine Rillen, links klassische Spur, Skating-Kratzer in der Mitte, blaue Randlinien. */
 export function pisteTexture(snow, edges = true) {
   const t = canvasTexture(512, 512, (g, w, h) => {
-    g.fillStyle = '#cfe0f7'; g.fillRect(0, 0, w, h);
+    g.fillStyle = '#eef5ff'; g.fillRect(0, 0, w, h);
     g.globalCompositeOperation = 'multiply'; g.fillStyle = snow; g.fillRect(0, 0, w, h); g.globalCompositeOperation = 'source-over';
-    for (let x = 0; x < w; x += 7) { g.fillStyle = 'rgba(120,155,210,.28)'; g.fillRect(x, 0, 2, h); g.fillStyle = 'rgba(255,255,255,.4)'; g.fillRect(x + 3, 0, 2, h); }
-    g.lineWidth = 3;
-    for (let i = 0; i < 26; i++) { const y = (i / 26) * h, sd = i % 2 ? 1 : -1, x = w / 2 + sd * (20 + rnd(i) * 90); g.strokeStyle = i % 3 ? 'rgba(255,255,255,.55)' : 'rgba(130,160,210,.4)'; for (const o of [0, -h, h]) { g.beginPath(); g.moveTo(x, y + o); g.lineTo(x + sd * 34, y + o - 74); g.stroke(); } }
-    if (edges) { g.fillStyle = '#1f5fd6'; g.fillRect(0, 0, 9, h); g.fillRect(w - 9, 0, 9, h); }
+    for (let x = 0; x < w; x += 4) { g.fillStyle = 'rgba(120,155,210,.105)'; g.fillRect(x, 0, 1, h); g.fillStyle = 'rgba(255,255,255,.22)'; g.fillRect(x + 2, 0, 1, h); }
+    // Verdichtete Doppelspur und unregelmäßiger, glitzernder Neuschnee
+    for (const x of [38, 51]) {
+      g.fillStyle = '#7798c344'; g.fillRect(x, 0, 5, h);
+      g.fillStyle = '#ffffffab'; g.fillRect(x + 4, 0, 2, h);
+    }
+    for (let i = 0; i < 7200; i++) {
+      g.fillStyle = i % 3 ? '#ffffff7a' : '#6795bd33';
+      g.fillRect(rnd(i * 5) * w, rnd(i + 8) * h, 1, 2);
+    }
+    g.lineWidth = 1.5;
+    for (let i = 0; i < 26; i++) { const y = (i / 26) * h, sd = i % 2 ? 1 : -1, x = w / 2 + sd * (10 + rnd(i) * 135); g.strokeStyle = i % 3 ? 'rgba(255,255,255,.4)' : 'rgba(130,160,210,.23)'; for (const o of [0, -h, h]) { g.beginPath(); g.moveTo(x, y + o); g.lineTo(x + sd * 34, y + o - 74); g.stroke(); } }
+    if (edges) { g.fillStyle = '#217fb7'; g.fillRect(0, 0, 9, h); g.fillRect(w - 9, 0, 9, h); }
   });
   t.wrapT = THREE.RepeatWrapping;
   return t;

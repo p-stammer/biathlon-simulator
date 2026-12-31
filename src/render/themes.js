@@ -7,7 +7,7 @@ const base = {
 const t = (o) => ({ ...base, ...o });
 export const THEMES = {
   // Finnischer Kiefernwald am späten Nachmittag, flaches Land
-  kontiolahti: t({ top: '#4a6fb8', horizon: '#ffd9b0', fog: '#f3d9c4', sun: '#ffc98a', sunPower: 2.1, sunPos: [-20, 11, 10], ambient: 1.6, sky: '#dfe6ff', snow: '#fbf3f0', trees: { pine: 0.6, birch: 0.25, spruce: 0.15 }, density: 0.7, hills: 0.5, mountains: { ...base.mountains, height: 16, rock: '#5d7296', snow: '#7f93b5', line: 0.9 }, clouds: 5, huts: '#a3342e' }),
+  kontiolahti: t({ top: '#2366ac', horizon: '#ffb78d', fog: '#b5cce6', near: 25, far: 112, sun: '#ffd1a1', sunPower: 2.45, sunPos: [-6, 10, 15], ambient: 2.1, sky: '#c4e3ff', snow: '#f7fbff', trees: { pine: 0.35, birch: 0.08, snowy: 0.37, spruce: 0.2 }, density: 0.7, hills: 0.5, mountains: { ...base.mountains, height: 16, rock: '#5d7296', snow: '#7f93b5', line: 0.9 }, clouds: 5, huts: '#a3342e' }),
   // Sonniges Tiroler Hochtal
   hochfilzen: t({ mountains: { ...base.mountains, height: 95, line: 0.35 }, density: 0.4, trees: { spruce: 0.7, snowy: 0.3 } }),
   // Savoyer Dorf unter steilen Gipfeln

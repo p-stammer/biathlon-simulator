@@ -1,6 +1,7 @@
 import * as THREE from '../../vendor/three.module.min.js';
 import { SkierModel } from './skier.js';
 import { THEMES } from './themes.js';
+import { canvasTexture } from './textures.js';
 import { World } from './world.js';
 
 /**
@@ -28,15 +29,25 @@ export class RaceScene {
     const T = this.theme = THEMES[race.venueKey] ?? THEMES.hochfilzen, sc = this.scene;
     sc.background = new THREE.Color(T.horizon);
     sc.fog = new THREE.Fog(T.fog, T.near, T.far * 1.55);
-    sc.add(new THREE.HemisphereLight(T.sky, T.ground, T.ambient));
+    this.fill = new THREE.HemisphereLight(T.sky, T.ground, T.ambient);
+    sc.add(this.fill);
     const sun = this.sun = new THREE.DirectionalLight(T.sun, T.sunPower);
     sun.castShadow = true; sun.shadow.mapSize.set(1536, 1536);
     Object.assign(sun.shadow.camera, { left: -22, right: 22, top: 26, bottom: -18, near: 1, far: 90 });
     sun.shadow.bias = -0.0012; sun.shadow.normalBias = 0.03;
     sc.add(sun, sun.target);
     this.world = new World(sc, race, T);
-    this.ring = new THREE.Mesh(new THREE.RingGeometry(0.66, 0.76, 32).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#ffd60a', transparent: true, opacity: 0.85 }));
-    sc.add(this.ring);
+    // Kontakt zum Schnee bleibt auch bei abgeschalteter Schattenkarte sichtbar.
+    const soft = canvasTexture(64, 64, (ctx) => {
+      const fade = ctx.createRadialGradient(32, 32, 1, 32, 32, 32);
+      fade.addColorStop(0, '#11274d99'); fade.addColorStop(1, '#11274d00');
+      ctx.fillStyle = fade; ctx.fillRect(0, 0, 64, 64);
+    });
+    this.contacts = new THREE.InstancedMesh(new THREE.PlaneGeometry(1.55, 2.45).rotateX(-Math.PI / 2),
+      new THREE.MeshBasicMaterial({ map: soft, transparent: true, depthWrite: false }), NEAR_SHADOWS);
+    this.contacts.frustumCulled = false;
+    this.shadowPose = new THREE.Object3D();
+    sc.add(this.contacts);
     const pos = new Float32Array(SPRAY * 3).fill(-999);
     this.spray = new THREE.Points(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(pos, 3)), new THREE.PointsMaterial({ color: '#ffffff', size: 0.11, transparent: true, opacity: 0.85 }));
     this.spray.frustumCulled = false; this.puffs = Array.from({ length: SPRAY }, () => ({ life: 0, x: 0, y: -999, z: 0, vx: 0, vy: 0, vz: 0 })); this.nextPuff = 0;
@@ -64,7 +75,13 @@ export class RaceScene {
     this.#adapt(dt);
     this.clock += dt;
     this.#camera(focus, dt, shot);
-    this.world.update(dt, this.camera);
+    // Durchziehende Schneeschauer. Die Wetterlage des Orts bestimmt die Grundbewölkung.
+    const T = this.theme;
+    const wave = 0.5 + 0.5 * Math.sin(this.clock * 0.096 + this.race.wind * 4);
+    const cover = Math.min(1, T.snowfall * 0.82 + wave * 0.8);
+    this.sun.intensity = T.sunPower * (1 - 0.59 * cover);
+    this.fill.intensity = T.ambient * (1 + 0.13 * cover);
+    this.world.update(dt, this.camera, cover);
     this.#targets();
     this.#skiers(focus, dt, shot);
     this.#spray(dt);
@@ -88,7 +105,17 @@ export class RaceScene {
       out.x = g.d; out.y = g.phase === 'mat' ? 0.1 : 0.05; out.z = -g.s; out.h = g.h;
       return out;
     }
-    return w.locate(sk.track, sk.dist, sk.d, out);
+    if (sk.state === 'done') {
+      // Kamera und Modell folgen derselben Auslaufkurve.
+      const t = this.race.time - sk.finish, rest = 9 + (sk.bib % 6) * 2.1;
+      out.x = sk.d + ((sk.bib % 3) - 1) * 0.6 * Math.min(1, t / 3);
+      out.z = -rest * (1 - Math.exp(-t * 0.55));
+      out.y = 0.05; out.h = 0;
+      return out;
+    }
+    w.locate(sk.track, sk.dist, sk.d, out);
+    if (sk.track === w.track) out.y += 0.032; // präparierte Spur liegt über dem Gelände
+    return out;
   }
 
   #skiers(focus, dt, shot) {
@@ -97,10 +124,6 @@ export class RaceScene {
       const me = sk === focus;
       if (sk.state === 'done' ? !me && this.race.time - sk.finish > 25 : sk.state === 'waiting' && !me && !(this.race.massed && this.race.time + 5 > sk.startTime)) continue;
       const p = this.#place(sk, {});
-      if (sk.state === 'done') { // Auslauf: ausrollen und im Zielraum stehen bleiben
-        const t = this.race.time - sk.finish, rest = 9 + (sk.bib % 6) * 2.1;
-        p.x = sk.d + ((sk.bib % 3) - 1) * 0.6 * Math.min(1, t / 3); p.z = -rest * (1 - Math.exp(-t * 0.55)); p.y = 0.05; p.h = 0;
-      }
       const far = Math.hypot(p.x - cam.x, p.z - cam.z);
       const least = shot === 'intro' ? 2.2 : shot === 'range' ? (sk.state === 'range' && sk.via.phase === 'mat' ? 3.4 : 7) : shot === 'chase' ? mine - 0.5 : 3.4;
       if (!me && far < least) continue; // steht zwischen Kamera und eigenem Athleten
@@ -111,7 +134,7 @@ export class RaceScene {
     near.length = Math.min(near.length, MAX_MODELS);
     const wanted = new Set(near.map((n) => n[1]));
     for (const m of this.models) if (!wanted.has(m.sk)) { m.sk = null; m.group.visible = false; }
-    this.ring.visible = false;
+    this.contacts.count = 0;
     near.forEach(([, sk, p], i) => {
       let m = this.models.find((x) => x.sk === sk) ?? this.models.find((x) => !x.sk);
       if (!m) { m = new SkierModel(this.scene); this.models.push(m); }
@@ -129,11 +152,18 @@ export class RaceScene {
       m.pose(sk, fresh ? 0 : dt, pose);
       const slope = sk.state !== 'ski' && sk.state !== 'fallen' || sk.track !== this.world.track ? 0 : Math.atan(sk.track.gradeAt(sk.dist));
       m.group.rotation.set(slope, -p.h, m.lie * 1.35 * (sk.d > 0 ? 1 : -1));
-      if (sk === focus && shot === 'chase') { this.ring.visible = true; this.ring.position.set(p.x, p.y + 0.05, p.z); }
+      if (m.group.visible && i < NEAR_SHADOWS) {
+        const pose = this.shadowPose;
+        pose.position.set(p.x, p.y + 0.062, p.z);
+        pose.rotation.set(slope, -p.h, 0, 'YXZ');
+        pose.updateMatrix();
+        this.contacts.setMatrixAt(this.contacts.count++, pose.matrix);
+      }
       if (sk.state === 'ski' && i < 8 && (sk.braking || sk.ctl?.brake > 0.2 || sk.demand > 0.75) && sk.v > 5) this.#puff(p, sk, 2);
       else if (sk.state === 'ski' && i < 4 && sk.v > 9 && Math.random() < 0.35) this.#puff(p, sk, 1);
       else if (sk.state === 'fallen' && sk.upAt - this.race.time > 2.3) this.#puff(p, sk, 5);
     });
+    this.contacts.instanceMatrix.needsUpdate = true;
   }
 
   #puff(p, sk, n) {
@@ -162,27 +192,37 @@ export class RaceScene {
       const at = (ds, d) => w.locate(focus.track, focus.dist + ds, d, {});
       const p = this.#place(focus, {});
       if (shot === 'intro' || shot === 'finish') {
-        // Fahrt von schräg vorne nach hinten, über Köpfe und Banden hinweg
-        this.introAt = shot === 'intro' ? (this.introAt ?? this.clock) : this.introAt;
-        const t = Math.min(1, (this.clock - (this.introAt ?? 0)) / 3.2), a = p.h + 2.75 * (1 - t), r = 4.6;
-        eye.set(p.x - Math.sin(a) * r, p.y + 1.9 + Math.sin(t * Math.PI) * 1.5, p.z + Math.cos(a) * r); look.set(p.x, p.y + 1.1, p.z);
-        if (shot === 'finish') { eye.set(p.x + Math.sin(p.h + 0.4) * 8.5, p.y + 1.5, p.z - Math.cos(p.h + 0.4) * 8.5); }
-        fov = base - 8; stiff = 4; softLook = 6;
+        // Vor dem Start vom Porträt in die Verfolgung, im Ziel seitlich mitfahren.
+        if (shot === 'intro') {
+          this.introAt ??= this.clock;
+          const t = THREE.MathUtils.smoothstep(this.clock - this.introAt, 0.4, 3.1);
+          const a = p.h + 2.85 * (1 - t), r = 2.85 + t * 2.35;
+          eye.set(p.x - Math.sin(a) * r, p.y + 1.32 + t * 1.3 + Math.sin(t * Math.PI) * 1.2, p.z + Math.cos(a) * r);
+          look.set(p.x, p.y + 1.1, p.z);
+          fov = base - 16 + 13 * t;
+        } else {
+          const t = THREE.MathUtils.smoothstep(this.race.time - focus.finish, 0, 4.7);
+          const side = focus.d > 0 ? -1 : 1;
+          eye.set(p.x + side * (3.1 - t * 2.4), p.y + 1.05 + t * 0.4, p.z - 4.6 + t * 1.4);
+          look.set(p.x, p.y + 1.1, p.z);
+          fov = base - 12;
+        }
+        stiff = 9; softLook = 10;
       } else {
         if (focus.state === 'range') { // Einfahrt und Ausfahrt am Schießstand
           const g = focus.via, q = p, h = g.phase === 'mat' ? 0 : g.h;
           eye.set(q.x - Math.sin(h) * 5.2, q.y + 2.9, q.z + Math.cos(h) * 5.2); look.set(q.x + Math.sin(h) * 6, q.y + 0.9, q.z - Math.cos(h) * 6);
           stiff = 5; softLook = 5;
         } else {
-          const back = focus.track.kind === 'penalty' ? 4.4 : 5.1, down = focus.state === 'fallen', a = at(-back, down ? focus.d * 0.35 : focus.d * 0.95), b = at(down ? 1.5 : focus.track.kind === 'penalty' ? 1.6 : 8.5, focus.d * 0.8);
-          eye.set(a.x, Math.max(a.y + 2.75, p.y + 2.3), a.z); look.set(b.x, b.y + 0.95, b.z);
+          const back = focus.track.kind === 'penalty' ? 4.6 : 5.65, down = focus.state === 'fallen', a = at(-back, down ? focus.d * 0.35 : focus.d * 0.95), b = at(down ? 1.5 : focus.track.kind === 'penalty' ? 1.6 : 8.5, focus.d * 0.8);
+          eye.set(a.x, Math.max(a.y + 2.62, p.y + 2.18), a.z); look.set(b.x, b.y + 0.35, b.z);
           this.settle = Math.min(1, (this.settle ?? 1) + dt / 1.5); // nach dem Schießstand weich zurück
           stiff = 5 + 9 * this.settle; softLook = 5 + 4 * this.settle;
         }
         if (focus.state === 'range') this.settle = 0;
       }
     }
-    if (this.snap || this.shot !== shot && (shot === 'aim' || this.shot === 'aim') || eye.distanceTo(this.eye) > 40) { this.eye.copy(eye); this.look.copy(look); this.fov = fov; this.snap = false; }
+    if (this.snap || this.shot !== shot && (shot === 'aim' || this.shot === 'aim' || shot === 'finish') || eye.distanceTo(this.eye) > 40) { this.eye.copy(eye); this.look.copy(look); this.fov = fov; this.snap = false; }
     this.shot = shot;
     this.eye.lerp(eye, 1 - Math.exp(-dt * stiff)); this.look.lerp(look, 1 - Math.exp(-dt * softLook));
     this.fov += (fov - this.fov) * (1 - Math.exp(-dt * 3));
@@ -192,6 +232,6 @@ export class RaceScene {
     this.sun.position.set(c.x + sx, c.y + sy, c.z + sz); this.sun.target.position.copy(c);
   }
 
-  dispose() { this.world?.dispose(); this.renderer.dispose(); this.renderer.forceContextLoss(); }
+  dispose() { this.contacts.material.map.dispose(); this.contacts.material.dispose(); this.contacts.geometry.dispose(); this.contacts.dispose(); this.world?.dispose(); this.renderer.dispose(); this.renderer.forceContextLoss(); }
 }
 const V1 = new THREE.Vector3(), V2 = new THREE.Vector3();

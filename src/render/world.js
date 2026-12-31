@@ -45,14 +45,14 @@ export class World {
 
   /** Bewaldete Hügelkette am Horizont, damit die Landschaft nicht abrupt endet. */
   #treeline(group) {
-    const T = this.theme, g = [], col = [], n = 160, tint = new THREE.Color(T.trees.larch ? '#5d6b52' : '#38614f'), haze = new THREE.Color(T.fog), c = new THREE.Color();
+    const T = this.theme, g = [], col = [], n = 480, tint = new THREE.Color(T.trees.larch ? '#5d6b52' : '#214065'), haze = new THREE.Color(T.fog), c = new THREE.Color();
     for (let ring = 0; ring < 2; ring++) {
       const R = 250 - ring * 28, h = (i) => { const k = i % n; return 9 + ring * -3 + noise(k * 0.11 + ring * 40, 3) * 26 + rnd(k + ring * 300) * 3.2; };
       for (let i = 0; i < n; i++) {
         const a = (i / n) * 6.2832, b = ((i + 1) / n) * 6.2832, p = (q, y) => [Math.sin(q) * R, y, Math.cos(q) * R];
         const A = p(a, -30), B = p(b, -30), C = p(a, h(i)), D = p(b, h(i + 1));
         g.push(...A, ...C, ...B, ...B, ...C, ...D);
-        for (const y of [0, 1, 0, 0, 1, 1]) { c.copy(tint).lerp(haze, y ? 0.42 - ring * 0.12 : 0.95); col.push(c.r, c.g, c.b); }
+        for (const y of [0, 1, 0, 0, 1, 1]) { c.copy(tint).lerp(haze, y ? 0.56 - ring * 0.17 : 0.95); col.push(c.r, c.g, c.b); }
       }
     }
     const geo = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(g, 3)).setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
@@ -66,9 +66,24 @@ export class World {
       side: THREE.BackSide, depthWrite: false, fog: false,
       uniforms: { top: { value: new THREE.Color(T.top) }, low: { value: new THREE.Color(T.horizon) }, glow: { value: new THREE.Color(T.sun) }, sun: { value: new THREE.Vector3(...T.sunPos).setZ(-Math.abs(T.sunPos[2]) * 3).normalize() }, power: { value: T.stars ? 0.12 : 0.65 } },
       vertexShader: 'varying vec3 v; void main(){ v = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-      fragmentShader: 'uniform vec3 top, low, glow, sun; uniform float power; varying vec3 v; void main(){ vec3 n = normalize(v); float h = clamp(n.y * 1.9, 0.0, 1.0); vec3 c = mix(low, top, pow(h, 0.62)); float s = max(dot(n, sun), 0.0); c += glow * (pow(s, 14.0) * 0.35 + pow(s, 420.0) * 1.6) * power; gl_FragColor = vec4(c, 1.0); \n#include <colorspace_fragment>\n }',
+      fragmentShader: `
+        uniform vec3 top, low, glow, sun;
+        uniform float power;
+        varying vec3 v;
+        void main(){
+          vec3 n = normalize(v);
+          float h = clamp(n.y * 2.6, 0.0, 1.0);
+          vec3 c = mix(low, top, smoothstep(0.0, 1.0, h));
+          float s = max(dot(n, sun), 0.0);
+          c += glow * (pow(s, 12.0) * 0.45 + pow(s, 170.0) * 0.8 + smoothstep(0.9994, 0.9996, s) * 3.0) * power;
+          gl_FragColor = vec4(c, 1.0);
+          #include <colorspace_fragment>
+        }`,
     }));
     dome.renderOrder = -10;
+    this.sky = dome.material.uniforms;
+    this.clearSky = this.sky.top.value.clone();
+    this.overcast = new THREE.Color(T.fog);
     group.add(dome);
     const M = T.mountains;
     if (M.count) {
@@ -114,9 +129,10 @@ export class World {
       }
     }
     this.root.add(group);
-    if (T.snowfall) {
-      const n = Math.round(900 * T.snowfall), p = new Float32Array(n * 3).map((_, i) => rnd(i * 3.3) * 40 - 20);
-      this.flakes = new THREE.Points(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(p, 3)), new THREE.PointsMaterial({ color: '#ffffff', size: 0.085, transparent: true, opacity: 0.9 }));
+    // Ein Puffer für alle Schauer, die sichtbare Flockenzahl wechselt stufenlos.
+    {
+      const n = 1100, p = new Float32Array(n * 3).map((_, i) => rnd(i * 3.3) * 40 - 20);
+      this.flakes = new THREE.Points(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(p, 3)), new THREE.PointsMaterial({ color: '#ffffff', size: 0.075, transparent: true, opacity: 0.90, depthWrite: false }));
       this.flakes.frustumCulled = false;
       this.root.add(this.flakes);
     }
@@ -172,15 +188,36 @@ export class World {
     }
     const S = (r, h, y, c) => part(cone(r, h), (x, py) => (py < -h * 0.3 ? shadeOf(c) : c), [0, y, 0]);
     const trunk = (h = 1.5, r = 0.2, c = '#6b4a36') => part(tube(r * 0.8, r, h, 6), c, [0, h / 2 - 0.4, 0]);
-    const cap = (r, h, y, c) => [S(r, h, y, c), part(cone(r * 0.72, h * 0.62), '#f4f9ff', [0.03, y + h * 0.25, 0])];
+    // Unregelmäßige Astkränze mit kalten Schatten und kurzen Schneekanten.
+    const fir = (height, radius, bare, white) => {
+      const parts = [trunk(height * 0.87, 0.13, '#493e44')];
+      const rings = 6, rise = (height - bare) / rings;
+      for (let i = 0; i < rings; i++) {
+        const r = radius * (1 - 0.136 * i), h = rise * (i === rings - 1 ? 1.7 : 2.3);
+        const y = bare + rise * i, angle = i * 2.4;
+        const crown = (offset, scale, color) => {
+          const g = cone(r * scale, h * scale, 10), a = g.attributes.position;
+          for (let j = 0; j < a.count; j++) {
+            if (a.getY(j) > 0) continue;
+            const key = Math.round(a.getX(j) * 40) + i * 71;
+            const k = 0.76 + rnd(key) * 0.34;
+            a.setXYZ(j, a.getX(j) * k, -h * scale / 2 + rnd(key + 3) * rise * 0.36, a.getZ(j) * k);
+          }
+          parts.push(part(g, color, [0, y + h * scale / 2 + offset, 0], [0, angle, 0]));
+        };
+        crown(0, 1, ['#102e40', '#103c49', '#154955', '#18505b', '#1d5861', '#256167'][i]);
+        if (white) crown(h * 0.23, 0.88, i < 2 ? '#abc5df' : '#e1efff');
+      }
+      return parts;
+    };
     const G = {
-      spruce: [trunk(), S(1.55, 1.9, 1.5, '#1c5244'), S(1.25, 1.7, 2.6, '#226150'), S(0.95, 1.5, 3.6, '#2a7059'), S(0.6, 1.3, 4.5, '#33806a')],
-      snowy: [trunk(), ...cap(1.6, 1.9, 1.5, '#235a4b'), ...cap(1.28, 1.7, 2.6, '#2a6858'), ...cap(0.95, 1.5, 3.6, '#327563'), ...cap(0.6, 1.2, 4.45, '#dfeaf5')],
-      pine: [trunk(4.6, 0.17, '#9a5f3c'), part(ball(1.05), (x, y) => (y > 0.3 ? '#4b8a5e' : '#2f6a4c'), [0, 4.6, 0], [0, 0, 0], [1.1, 0.7, 1.1]), part(ball(0.75), '#3f7d57', [0.6, 3.8, 0.2], [0, 0, 0], [1, 0.6, 1]), part(ball(0.6), '#356f50', [-0.6, 3.5, -0.2], [0, 0, 0], [1, 0.6, 1])],
+      spruce: fir(6.6, 1.6, 0.65, false),
+      snowy: fir(5.8, 1.55, 0.7, true),
+      pine: fir(7, 1.45, 2.1, false),
       birch: [part(tube(0.07, 0.12, 4.8, 6), (x, y) => (rnd(Math.round(y * 3)) > 0.75 ? '#3a3a40' : '#f1efe9'), [0, 2, 0]), ...[0, 1, 2, 3, 4].map((i) => part(tube(0.02, 0.04, 1.6, 4), '#7d6a63', [Math.sin(i * 2.5) * 0.45, 2.9 + i * 0.42, Math.cos(i * 2.5) * 0.45], [Math.cos(i * 2.5) * 0.7, 0, -Math.sin(i * 2.5) * 0.7])), part(ball(0.95), '#c9b7ab', [0, 4.3, 0], [0, 0, 0], [0.8, 1, 0.8])],
       larch: [trunk(2), S(1.15, 2.1, 1.9, '#b9853f'), S(0.85, 1.8, 3.2, '#c79549'), S(0.5, 1.5, 4.4, '#d6a85a')],
       hut: [part(box(4.4, 2.3, 3.6), T.huts, [0, 1, 0]), part(box(4.6, 0.7, 3.8), '#d9d2c5', [0, 0.1, 0]), part(tube(0.01, 3.1, 1.7, 4), '#f6faff', [0, 3, 0], [0, Math.PI / 4, 0], [1.15, 1, 0.98]), part(box(0.8, 0.7, 0.06), T.stars ? '#ffd98a' : '#33425e', [-1, 1.4, 1.83]), part(box(0.8, 0.7, 0.06), T.stars ? '#ffd98a' : '#33425e', [1, 1.4, 1.83]), part(box(0.4, 1.1, 0.4), '#8b8f9a', [1.2, 3.3, -0.4])],
-      fan: [part(tube(0.17, 0.2, 0.72, 7), '#ffffff', [0, 1.05, 0], [0, 0, 0], [1.15, 1, 0.8]), part(box(0.3, 0.72, 0.2), '#3a4256', [0, 0.36, 0]), part(tube(0.05, 0.05, 0.55, 5), '#ffffff', [-0.27, 1.45, 0], [0, 0, 0.5]), part(tube(0.05, 0.05, 0.5, 5), '#ffffff', [0.26, 1.1, -0.08], [0.5, 0, 0.3])],
+      fan: [part(tube(0.17, 0.2, 0.72, 7), '#ffffff', [0, 1.05, 0], [0, 0, 0], [1.15, 1, 0.8]), ...[-1, 1].map((sd) => part(tube(0.095, 0.075, 0.8, 6), '#343c56', [sd * 0.096, 0.37, 0], [0, 0, sd * 0.09])), part(tube(0.05, 0.05, 0.55, 5), '#ffffff', [-0.27, 1.45, 0], [0, 0, 0.5]), part(tube(0.05, 0.05, 0.5, 5), '#ffffff', [0.26, 1.1, -0.08], [0.5, 0, 0.3])],
       flag: [part(tube(0.025, 0.03, 3, 5), '#e9eef7', [0, 1.5, 0]), part(box(1.25, 0.72, 0.03), '#ffffff', [0.64, 2.6, 0])],
       lamp: [part(tube(0.06, 0.09, 6, 6), '#5a6480', [0, 3, 0]), part(box(0.9, 0.08, 0.1), '#5a6480', [0.4, 6, 0]), part(box(0.5, 0.12, 0.26), '#fff3c9', [0.8, 5.92, 0])],
       pole: [part(tube(0.03, 0.03, 1.1, 5), (x, y) => (y > 0.2 ? '#ff5a1f' : '#0a47c2'), [0, 0.5, 0])],
@@ -233,17 +270,25 @@ export class World {
     return out;
   }
 
-  update(dt, camera) {
+  update(dt, camera, cover) {
     this.time += dt;
-    this.stadium.update(this.time);
+    const gust = Math.sin(this.time * 0.41) + this.race.wind * 2;
+    this.stadium.update(this.time, gust);
+    const T = this.theme;
+    this.sky.top.value.copy(this.clearSky).lerp(this.overcast, cover * 0.72);
+    this.sky.power.value = (T.stars ? 0.12 : 0.65) * (1 - 0.85 * cover);
+    this.scene.fog.far = T.far * (1.55 - cover * 0.67);
     this.backdrop.position.set(camera.position.x, this.ground.low * 0.5, camera.position.z);
     if (this.clouds) this.clouds.rotation.y = this.time * 0.002;
     this.aurora?.forEach((m, i) => { m.material.uniforms.t.value = this.time * 0.35 + i * 3; });
     if (this.flakes) {
+      const count = Math.floor(1100 * THREE.MathUtils.smoothstep(cover, 0.34, 1));
+      this.flakes.geometry.setDrawRange(0, count);
+      if (!count) return;
       const a = this.flakes.geometry.attributes.position;
-      for (let i = 0; i < a.count; i++) {
+      for (let i = 0; i < count; i++) {
         const wrap = (v, c) => { let q = (v - c + 20) % 40; if (q < 0) q += 40; return q + c - 20; };
-        a.setXYZ(i, wrap(a.getX(i) + dt * 1.3, camera.position.x), wrap(a.getY(i) - dt * (2 + (i % 5) * 0.3), camera.position.y), wrap(a.getZ(i) + dt * Math.sin(i), camera.position.z));
+        a.setXYZ(i, wrap(a.getX(i) + dt * gust, camera.position.x), wrap(a.getY(i) - dt * (2 + (i % 5) * 0.3), camera.position.y), wrap(a.getZ(i) + dt * Math.sin(i), camera.position.z));
       }
       a.needsUpdate = true;
     }

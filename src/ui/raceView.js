@@ -1,3 +1,4 @@
+import { RaceAudio } from './audio.js';
 import { RaceScene } from '../render/scene.js';
 import { RangeGame } from '../shooting/range.js';
 import { formatGap, formatTime } from '../core/race.js';
@@ -9,31 +10,36 @@ import { outline, slopeColor } from './courseMap.js';
 const BRAKE = 0.12, TUCK = 0.27, EVEN = 0.56, HARD = 0.8; // Zonen des Temporeglers von unten; bei EVEN bleibt die Energie gleich
 const HTML = `
 <canvas class="scene"></canvas>
+<div class="broadcast" hidden><span></span><strong></strong><small></small></div>
 <div class="hud">
   <div class="rail">
-    <div class="strip"><b data-h="rank"></b><div class="info"><span data-h="gap"></span><span data-h="lap"></span></div><span data-h="shots" class="miss" hidden></span><div class="speed"><b data-h="speed"></b><small>km/h</small></div><button class="quit" data-h="pause" aria-label="Pause"><i></i></button></div>
-    <div class="under"><canvas class="map" width="288" height="384" aria-hidden="true"></canvas>
+    <div class="strip"><i data-h="progress"></i><b data-h="rank"></b><div class="info"><span data-h="gap"></span><span data-h="lap"></span></div><span data-h="shots" class="miss" hidden></span><div class="speed"><b data-h="speed"></b><small>km/h</small></div><button class="quit" data-h="pause" aria-label="Pause"><i></i></button></div>
+    <div class="under"><div class="terrain"><canvas class="map" width="288" height="384" aria-hidden="true"></canvas><span data-h="grade"></span></div>
       <div class="feed"><div class="board" data-h="board" hidden></div><div class="toast" data-h="toast" role="status"></div>
         <div class="chips"><span data-h="corner" class="chip warn" hidden></span><span data-h="near" class="chip" hidden></span><span data-h="lead" class="chip" hidden></span><span data-h="draft" class="chip" hidden>Windschatten<i><em></em></i></span></div></div></div>
   </div>
-  <div class="steer" data-h="steer"><i></i><span>Hier seitlich ziehen zum Lenken</span></div>
+  <div class="steer" data-h="steer"><i></i><span>Zum Lenken ziehen</span></div>
   <button class="push" data-h="push" hidden>Anschieben</button>
   <div class="tempo" data-h="tempo" role="slider" tabindex="0" aria-label="Tempo" aria-valuemin="0" aria-valuemax="100"><div class="groove"><em class="base"></em></div><i><span data-h="zone"></span></i></div>
   <div class="foot"><div class="pulse" data-h="pulse"><i></i><b></b></div><div class="energy"><i data-h="cap"></i><i data-h="energy"></i><span data-h="etext"></span></div></div>
 </div>
 <div class="shoot" hidden><canvas></canvas><button class="trigger">Abzug</button><div class="ticker"></div></div>
 <div class="wait" hidden><div><h2></h2><p></p><div class="load"><i></i></div></div></div>
-<div class="pause" hidden><div><h2>Pause</h2><button data-act="resume" class="main">Weiter</button><button data-act="auto">Rest simulieren</button></div></div>`;
+<div class="pause" hidden><div><h2>Pause</h2><button data-act="resume" class="main">Weiter</button><button data-act="sound"></button><button data-act="auto">Rest simulieren</button></div></div>`;
 
 /** Führt ein von Hand gelaufenes Rennen: Steuerung, HUD, Schießstand, Vorspulen. */
 export class RaceView {
-  constructor(root, race, { yellowId, assist = true, onDone }) {
+  constructor(root, race, { yellowId, rivalId, assist = true, onDone }) {
     this.root = root; this.race = race; this.onDone = onDone; this.assist = assist;
     root.innerHTML = HTML;
     root.className = 'race';
     this.h = Object.fromEntries([...root.querySelectorAll('[data-h]')].map((e) => [e.dataset.h, e]));
+    this.audio = new RaceAudio();
     this.scene = new RaceScene(root.querySelector('.scene'));
     this.scene.setRace(race, (sk) => (sk.athlete.id === yellowId && !race.teams ? '#ffd60a' : '#ffffff'));
+    this.broadcast = root.querySelector('.broadcast');
+    this.soundButton = root.querySelector('[data-act=sound]');
+    this.rivalId = rivalId;
     this.map = root.querySelector('.map').getContext('2d');
     this.tempo = EVEN; this.steer = 0; this.keys = new Set(); this.pushHeld = false;
     this.toastUntil = 0; this.paused = false; this.dead = false; this.finishedAt = null;
@@ -70,11 +76,17 @@ export class RaceView {
     this.#on(this.root.querySelector('.pause'), 'click', (e) => {
       const act = e.target.dataset.act;
       if (act === 'resume') this.#pause(false);
+      if (act === 'sound') { this.audio.toggle(); this.#pause(true); }
       if (act === 'auto') { this.#pause(false); this.#handOver(); }
     });
   }
 
-  #pause(on) { this.paused = on; this.root.querySelector('.pause').hidden = !on; }
+  #pause(on) {
+    this.paused = on;
+    this.audio.pause(on);
+    this.soundButton.textContent = this.audio.enabled ? 'Ton ausschalten' : 'Ton einschalten';
+    this.root.querySelector('.pause').hidden = !on;
+  }
 
   /** Rest des Rennens an die KI geben. */
   #handOver() {
@@ -82,6 +94,7 @@ export class RaceView {
     this.#closeRange();
     if (p) { p.isPlayer = false; if (p.series) { p.series.manual = false; p.series.nextAt = Math.max(p.series.nextAt, this.race.time); } }
     this.race.playerId = null;
+    this.audio.pause(true);
     this.finishedAt = this.finishedAt ?? 0;
     this.#await(() => false, 'Das Rennen wird zu Ende gelaufen');
   }
@@ -116,10 +129,7 @@ export class RaceView {
     const me = race.player;
     this.#input(me);
     let rest = Math.min(real, 0.07);
-    if (this.hold > 0) {
-      this.hold -= real; rest = 0;
-      if (this.hold < 3) { this.h.toast.textContent = this.hold > 0 ? `Start in ${Math.ceil(this.hold)}` : ''; this.h.toast.className = 'toast on'; }
-    }
+    if (this.hold > 0) { this.hold -= real; rest = 0; }
     while (rest > 1e-4) { const dt = Math.min(rest, 1 / 45); race.step(dt); rest -= dt; }
     this.#events(me);
     if (this.range) this.range.update(real);
@@ -127,9 +137,35 @@ export class RaceView {
     this.root.classList.toggle('settling', !!this.range && !aiming);
     this.scene.draw(me, real, { shot: this.range ? (aiming ? 'aim' : 'range') : me.state === 'waiting' && (this.hold > 0.9 || me.startTime - race.time > 0.9) ? 'intro' : me.state === 'done' ? 'finish' : 'chase' });
     this.#hud(me, now);
+    this.#broadcast(me);
+    this.audio.update(me, race, real, this.range?.held >= 0);
+
     if (me.state === 'done') {
       this.finishedAt ??= race.time;
-      if (race.time - this.finishedAt > 5) this.#await(() => false, 'Warten auf die Konkurrenz');
+      if (race.time - this.finishedAt > 5) {
+        this.audio.pause(true);
+        this.#await(() => false, 'Warten auf die Konkurrenz');
+      }
+    }
+  }
+
+  #broadcast(me) {
+    const intro = me.state === 'waiting', finish = me.state === 'done';
+    const panel = this.broadcast;
+    if (intro || finish) {
+      if (panel.hidden || panel.dataset.stage !== me.state) {
+        this.root.classList.add('telecast');
+        panel.hidden = false;
+        panel.dataset.stage = me.state;
+        panel.children[0].textContent = `${this.race.venue.name} · ${this.race.def.name}`;
+        panel.children[1].textContent = `${me.bib} · ${fullName(me.athlete)}`;
+      }
+      const remaining = Math.max(this.hold, me.startTime - this.race.time);
+      const label = intro ? `Start in ${Math.max(1, Math.ceil(remaining))} s` : `${this.race.teams ? 'Wechsel / Ziel' : 'Zielzeit'} · ${formatTime(me.net)}`;
+      if (panel.lastChild.textContent !== label) panel.lastChild.textContent = label;
+    } else if (!panel.hidden) {
+      panel.hidden = true;
+      this.root.classList.remove('telecast');
     }
   }
 
@@ -162,6 +198,7 @@ export class RaceView {
       if (this.range && e.type === 'shot' && !e.hit && e.sk !== me && this.#rival(e.sk, me)) this.#ticker(`${fullName(e.sk.athlete)} schießt daneben`);
       if (this.range && e.type === 'range-out' && e.sk !== me && this.#rival(e.sk, me)) this.#ticker(`${fullName(e.sk.athlete)} geht mit ${e.misses === 0 ? 'null Fehlern' : e.misses === 1 ? '1 Fehler' : `${e.misses} Fehlern`} raus`);
       if (e.sk !== me) continue;
+      this.audio.event(e.type, e.hit ?? e.misses === 0);
       if (e.type === 'start') this.#toast('Los geht’s!');
       if (e.type === 'fall') this.#toast('Aus der Kurve geflogen!', 'bad');
       if (e.type === 'split') { this.board = { cp: e.split.cp, until: race.time + (e.split.cp.label.startsWith('Nach') ? 8 : 5) }; this.boardAt = 0; }
@@ -179,7 +216,7 @@ export class RaceView {
     }
   }
 
-  #rival(sk, me) { return Math.abs(this.race.progressOf(sk) - this.race.progressOf(me)) < 60 || sk.athlete.nation === me.athlete.nation; }
+  #rival(sk, me) { return sk.athlete.id === this.rivalId || Math.abs(this.race.progressOf(sk) - this.race.progressOf(me)) < 60 || sk.athlete.nation === me.athlete.nation; }
   #ticker(text) { const t = this.root.querySelector('.ticker'); t.textContent = text; }
 
   #openRange(me) {
@@ -216,12 +253,24 @@ export class RaceView {
     }
     set(h.speed, `${Math.round(me.state === 'ski' || me.state === 'range' ? me.v * 3.6 : 0)}`);
     set(h.lap, me.track.kind === 'penalty' ? (me.penaltyLeft > me.track.length * 1.01 ? `Strafrunde ${Math.floor(me.dist / me.track.length) + 1} von ${Math.round(me.penaltyLeft / me.track.length)}` : 'Strafrunde') : me.state === 'range' ? 'Schießstand' : `Runde ${Math.min(me.lap + 1, race.def.laps)}/${race.def.laps}`);
+    const onCourse = me.track === race.track && me.state === 'ski';
+    const start = me.lap ? race.stand.exit : me.slot.dist;
+    const lap = me.dist - me.lap * race.track.length;
+    const end = race.track.length - (me.lap + 1 < race.def.laps ? race.stand.fork : 0);
+    const fraction = (lap - start) / (end - start);
+    h.progress.style.width = `${100 * clamp(me.state === 'done' ? 1 : fraction, 0, 1)}%`;
+    h.progress.hidden = !onCourse && me.state !== 'done';
+    h.grade.hidden = !onCourse;
+    if (onCourse) {
+      const grade = Math.round(race.track.gradeAt(me.dist) * 100);
+      set(h.grade, `${grade > 0 ? '↗ +' : grade < 0 ? '↘ ' : '→ '}${grade} %`);
+    }
     h.shots.hidden = !me.shoots.length;
     set(h.shots, me.shoots.map((s) => s.misses).join(' '));
     h.energy.style.width = `${me.energy}%`;
     h.energy.className = me.blown ? 'empty' : me.energy < 20 ? 'low' : '';
     h.cap.style.width = `${me.cap}%`;
-    set(h.etext, me.blown ? 'Eingebrochen, kurz rausnehmen' : 'Energie');
+    set(h.etext, me.blown ? 'Tempo reduzieren' : `Energie  ${Math.round(me.energy)} %`);
     h.draft.hidden = me.draft < 0.04 || me.state !== 'ski';
     h.draft.querySelector('em').style.width = `${Math.min(100, me.draft * 250)}%`;
     set(h.pulse.querySelector('b'), `${Math.round(me.pulse)}`);
@@ -271,7 +320,7 @@ export class RaceView {
     let prev = -1;
     for (const i of pick) {
       const { sk, net } = all[i];
-      row(`${sk === me ? 'me' : ''} ${i > prev + 1 ? 'cut' : ''}`, `${i + 1}`, { color: NATIONS[sk.athlete.nation].color }, sk.athlete.last, counts ? `${miss(sk)}` : '', i === 0 ? formatTime(net) : formatGap(net - all[0].net));
+      row(`${sk === me ? 'me' : sk.athlete.id === this.rivalId ? 'rival' : ''} ${i > prev + 1 ? 'cut' : ''}`, `${i + 1}`, { color: NATIONS[sk.athlete.nation].color }, sk.athlete.last, counts ? `${miss(sk)}` : '', i === 0 ? formatTime(net) : formatGap(net - all[0].net));
       prev = i;
     }
   }
@@ -283,14 +332,14 @@ export class RaceView {
     const lo = Math.min(...t.y), hi = Math.max(...t.y);
     this.prof = [...t.y].map((y, i) => [16 + (i / t.n) * (W - 32), 364 - ((y - lo) / (hi - lo)) * 64]);
     const c = this.mapBase = Object.assign(document.createElement('canvas'), { width: W, height: 384 }), g = c.getContext('2d');
-    g.fillStyle = 'rgba(255,255,255,.94)'; g.beginPath(); g.roundRect(0, 0, W, 384, 30); g.fill();
+    g.fillStyle = 'rgba(7,26,50,.90)'; g.beginPath(); g.roundRect(0, 0, W, 384, 30); g.fill();
     g.lineCap = g.lineJoin = 'round';
     for (const [pts, w] of [[this.way, 11], [this.prof, 7]]) for (let i = 0; i < t.n; i++) {
       if (i === t.n - 1 && pts === this.prof) break;
       const a = pts[i], b = pts[(i + 1) % t.n];
       g.strokeStyle = slopeColor(t.grade[i]); g.lineWidth = w; g.beginPath(); g.moveTo(...a); g.lineTo(...b); g.stroke();
     }
-    const [x, y] = this.way[0]; g.fillStyle = '#10192b'; g.fillRect(x - 13, y - 13, 26, 26); g.fillStyle = '#fff'; g.fillRect(x - 9, y - 9, 9, 9); g.fillRect(x, y, 9, 9);
+    const [x, y] = this.way[0]; g.fillStyle = '#041226'; g.fillRect(x - 13, y - 13, 26, 26); g.fillStyle = '#fff'; g.fillRect(x - 9, y - 9, 9, 9); g.fillRect(x, y, 9, 9);
   }
   #drawMap(me) {
     const g = this.map, t = this.race.track;
@@ -298,7 +347,7 @@ export class RaceView {
     const dot = (pts, s, r, c) => { g.beginPath(); g.arc(...pts[Math.min(t.n - 1, Math.floor(t.wrap(s) / t.step))], r, 0, 7); g.fillStyle = c; g.fill(); };
     for (const s of this.race.skiers) if (s !== me && s.state === 'ski' && s.track === t) { dot(this.way, s.dist, 9, '#fff'); dot(this.way, s.dist, 7, NATIONS[s.athlete.nation].color); }
     const at = me.track === t ? me.dist : 0;
-    for (const p of [this.way, this.prof]) { dot(p, at, 17, '#10192b'); dot(p, at, 12, '#ffd60a'); }
+    for (const p of [this.way, this.prof]) { dot(p, at, 17, '#10192b'); dot(p, at, 12, '#53f2d3'); }
   }
 
   destroy() {
@@ -306,6 +355,7 @@ export class RaceView {
     cancelAnimationFrame(this.raf);
     this.#closeRange();
     this.off.forEach((f) => f());
+    this.audio.dispose();
     this.scene.dispose();
   }
 }

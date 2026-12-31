@@ -99,9 +99,9 @@ export class Stadium {
   #start() {
     const { hw } = this, s = this.stand.start + 1, w = hw + 1;
     this.put(box(hw * 2, 0.014, 0.16), '#d6173a', 0, 0.05, s);
-    for (const x of [-w, w]) { this.put(tube(0.42, 0.52, 3.6, 10), '#d6173a', x, 1.8, s); this.put(tube(0.44, 0.44, 0.3, 10), WHITE, x, 2.6, s); }
-    this.put(box(w * 2 + 0.9, 0.95, 0.8), '#d6173a', 0, 3.95, s); this.put(box(w * 2 + 1, 0.1, 0.86), WHITE, 0, 4.46, s);
-    this.label('START', 0, 3.95, s - 0.42, 4.4, 0.8, 0, '#d6173a'); this.label('BIATHLON WELTCUP', 0, 3.95, s + 0.42, 6, 0.8, Math.PI, '#d6173a');
+    for (const x of [-w, w]) { this.put(tube(0.42, 0.52, 3.6, 10), INK, x, 1.8, s); this.put(tube(0.44, 0.44, 0.3, 10), '#58fadb', x, 2.6, s); }
+    this.put(box(w * 2 + 0.9, 0.95, 0.8), INK, 0, 3.95, s); this.put(box(w * 2 + 1, 0.1, 0.86), '#58fadb', 0, 4.46, s);
+    this.label('START', 0, 3.95, s - 0.42, 4.4, 0.8, 0, INK); this.label('BIATHLON WELTCUP', 0, 3.95, s + 0.42, 6, 0.8, Math.PI, INK);
     this.put(box(1.3, 2.1, 1.3), INK, hw + 1.9, 1.05, s - 3); this.label('0:00', hw + 1.24, 1.5, s - 3, 1.1, 0.7, -Math.PI / 2, '#000000', '#ff5a3c'); // Startuhr
   }
 
@@ -168,13 +168,43 @@ export class Stadium {
     for (let r = 0; r < rows; r++) for (let s = s0 + 0.5; s < s1 - 0.3; s += 0.62) if (((s - s0 - 5) % 9 + 9) % 9 > 0.8 && rnd(r * 97 + Math.round(s * 10)) < 0.4 + 0.58 * T.crowd) seats.push([x0 + r * deep, 0.7 + r * 0.5, s + rnd(s * 3 + r) * 0.2]);
     this.fans = [0, 1, 2].map((wave) => {
       const list = seats.filter((_, i) => (i * 7 + (i >> 3)) % 3 === wave), arms = [0.35, 1.1, 0.7][wave];
-      const body = new THREE.InstancedMesh(merge([part(tube(0.17, 0.2, 0.62, 7), '#ffffff', [0, 0.62, 0]), part(tube(0.05, 0.05, 0.5, 5), '#ffffff', [-0.25, 1.02, 0], [0, 0, arms]), part(tube(0.05, 0.05, 0.5, 5), '#ffffff', [0.25, 1.02, 0], [0, 0, -arms]), ...(wave === 1 ? [part(box(0.5, 0.32, 0.02), '#ffffff', [0.5, 1.45, 0])] : [])]), paint(), list.length);
+      const body = new THREE.InstancedMesh(merge([
+        part(tube(0.17, 0.2, 0.62, 7), '#ffffff', [0, 0.62, 0]),
+        ...[-1, 1].map((sd) => part(tube(0.08, 0.07, 0.42, 5), '#334461', [sd * 0.1, 0.19, 0])),
+      ]), paint(), list.length);
+      const sleeves = new THREE.InstancedMesh(merge([-1, 1].flatMap((sd) => [
+        part(tube(0.06, 0.06, 0.54, 6), '#ffffff', [sd * 0.25, 0.99, 0], [0, 0, -sd * arms]),
+        part(ball(0.073, 0), '#36415f', [sd * (0.25 + 0.27 * Math.sin(arms)), 0.99 + 0.27 * Math.cos(arms), 0]),
+      ])), paint(), list.length);
       const head = new THREE.InstancedMesh(merge([part(ball(0.125, 1), '#eec09b', [0, 1.1, 0]), part(ball(0.132, 1), '#33415f', [0, 1.16, 0], [0, 0, 0], [1, 0.72, 1])]), paint(), list.length), tint = new THREE.Color();
       list.forEach(([x, y, s], i) => { o.position.set(x, y, -s); o.rotation.set(0, -Math.PI / 2 + (rnd(i) - 0.5) * 0.6, 0); o.scale.setScalar(0.92 + rnd(i + 9) * 0.16); o.updateMatrix(); body.setMatrixAt(i, o.matrix); head.setMatrixAt(i, o.matrix); body.setColorAt(i, tint.set(JACKETS[Math.floor(rnd(i * 7 + wave) * JACKETS.length)])); });
-      const g = new THREE.Group(); g.add(body, head); this.group.add(g);
-      return g;
+      sleeves.instanceMatrix = body.instanceMatrix;
+      sleeves.instanceColor = body.instanceColor;
+      const g = new THREE.Group(); g.add(body, head, sleeves); this.group.add(g);
+      return { g, sleeves };
     });
-    Object.values(NATIONS).forEach((n, i) => { const s = s0 + (i / 21) * (L - 1); this.put(tube(0.03, 0.03, 1.8, 4), '#e9eef7', top - 6.8, 9.6, s); this.put(box(0.04, 0.6, 1), n.color, top - 6.8, 10.2, s + 0.5); });
+    this.flags = [];
+    const cloth = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
+    // Gemeinsame Fahnengeometrie je Nation für Tribüne und Zielgasse.
+    const stripes = [
+      ['#191e2a', '#df2434', '#ffce31'], ['#d52035', '#ffffff', '#d52035'],
+      ['#57b0ed', '#162035', '#ffffff'], ['#fff', '#fff', '#e72545'],
+      ['#286ed1', '#286ed1', '#ffda25'], ['#facc37', '#1d985d', '#d32339'],
+    ];
+    const flag = (x, y, s, index) => {
+      this.put(tube(0.026, 0.033, 2.25, 5), WHITE, x, y + 1.125, s);
+      const geo = new THREE.PlaneGeometry(1.35, 0.84, 10, 3).toNonIndexed();
+      const colors = new Float32Array(geo.attributes.position.count * 3);
+      const bands = stripes[index % stripes.length];
+      for (let k = 0; k < colors.length / 3; k++) new THREE.Color(bands[Math.floor(k / 60)]).toArray(colors, k * 3);
+      geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+      const m = new THREE.Mesh(geo, cloth);
+      m.rotation.y = Math.PI / 2;
+      m.position.set(x, y + 1.79, -s - 0.675);
+      this.flags.push(m); this.group.add(m);
+    };
+    for (let i = 0; i < 22; i++) flag(top - 6.8, 8.8, s0 + (i / 21) * (L - 1), i);
+    for (let i = 0; i < 7; i++) flag(x0 - 0.82, 1.1, s0 + 2 + i * (L - 4) / 6, i);
   }
 
   /** Flutlicht, Videowand, Wachskabinen, Kameraturm, Schanze. */
@@ -223,5 +253,21 @@ export class Stadium {
     for (let k = 0; k < 5; k++) this.discs.setColorAt(lane * 5 + k, c.set(hits?.[k] ? '#ffffff' : INK));
     this.discs.instanceColor.needsUpdate = true;
   }
-  update(time) { this.fans.forEach((f, i) => { f.position.y = Math.max(0, Math.sin(time * 6.5 + i * 2.1)) * 0.13; }); }
+  update(time, gust) {
+    this.fans.forEach(({ g, sleeves }, i) => {
+      const pulse = Math.sin(time * (4.8 + i * 0.4) + i * 2.1);
+      g.position.y = Math.max(0, pulse) * 0.09;
+      sleeves.position.y = pulse * 0.105;
+      sleeves.position.x = Math.cos(time * 4 + i * 1.4) * 0.08;
+    });
+    this.flags.forEach(({ geometry }, i) => {
+      const { position, uv } = geometry.attributes;
+      for (let j = 0; j < position.count; j++) {
+        const u = uv.getX(j), phase = u * 6 - time * 5 + i * 1.2;
+        position.setZ(j, u * (0.17 * Math.sin(phase) + 0.09 * gust));
+        position.setY(j, (uv.getY(j) - 0.5) * 0.84 + u * (0.065 * Math.cos(phase) - 0.09));
+      }
+      position.needsUpdate = true;
+    });
+  }
 }

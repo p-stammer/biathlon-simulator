@@ -105,7 +105,7 @@ test('Visier bewegt sich immer flüssig, auch wenn Puls, Atem und Luftanhalten w
   globalThis.window ??= { addEventListener() {}, removeEventListener() {} };
   globalThis.devicePixelRatio ??= 1;
   const { RangeGame } = await import('../src/shooting/range.js');
-  const on = {}, g = new Proxy({}, { get: (t, k) => t[k] ?? (k === 'createLinearGradient' ? () => ({ addColorStop() {} }) : () => {}), set: (t, k, v) => { t[k] = v; return true; } });
+  const on = {}, g = new Proxy({}, { get: (t, k) => t[k] ?? (k === 'createLinearGradient' || k === 'createRadialGradient' ? () => ({ addColorStop() {} }) : () => {}), set: (t, k, v) => { t[k] = v; return true; } });
   const el = { addEventListener: (e, f) => { on[e] = f; }, removeEventListener() {}, clientWidth: 390, clientHeight: 700, getContext: () => g };
   const series = { position: 'standing', hits: Array(5).fill(false), shots: [], spares: 0, wind: 0.4, pressure: 1, leaveAt: null };
   const skier = { athlete: athlete({ skills: skills(40) }), pulse: 185, series };
