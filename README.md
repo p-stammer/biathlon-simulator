@@ -11,10 +11,10 @@ Biathlon-Spiel als Web-App, gebaut für das iPhone im Hochformat. Kein Build-Sch
 - Talente beginnen mit einem Sprint im IBU-Cup. Dort gibt es drei Aufstiegspunkte für die Top 5, zwei für die Plätze 6 bis 15 und einen für alle weiteren Plätze. Drei Punkte garantieren die nächste Nominierung.
 - Routinier, Weltstar und Comeback starten mit zwei garantierten Weltcup-Wochenenden. Eine Top-40-Platzierung im Weltcup oder bei der WM sichert das nächste Wochenende. Die Spielregeln sind vereinfacht.
 - In der Vorbereitung lässt sich ein Formhöhepunkt festlegen. Vor jeder Wettkampfwoche stehen ein Trainergespräch und die Wahl des Trainings an. Die Werte im Kopfbereich lassen sich aufklappen.
-- „Kurz“ hat je nach Austragungsort einen bis drei Anstiege. Das Höhenprofil im Kalender gilt pro Runde. Der Gesamtanstieg in der Rennvorschau summiert die Höhenmeter aller Runden des eigenen Abschnitts.
-- Die Bergwertung vergleicht die Zeiten auf allen Anstiegen. In Staffeln zählt nur der eigene Staffelabschnitt. Die Bergwertung vergibt keine zusätzlichen Weltcup-Punkte. Alte Kurzstreckenrekorde bleiben getrennt im Archiv.
+- „Kurz“ hat je nach Austragungsort einen bis drei Anstiege. Das Höhenprofil im Kalender gilt pro Runde. Der Gesamtanstieg in der Rennvorschau summiert die Höhenmeter aller Runden des eigenen Abschnitts. Alte Kurzstreckenrekorde bleiben getrennt im Archiv.
 - Vor dem Rennen die Prognose prüfen und Wachs sowie Ski wählen. Universalwachs ist temperaturunabhängig. Mehr Kurvenhalt kostet etwas Gleitgeschwindigkeit. Die Auswahl bleibt bis zur nächsten Änderung bestehen.
 - Unter „Kalender“ stehen die Wettbewerbe und deine Platzierungen. „Athlet“ zeigt die letzte Rennanalyse, persönliche Bestzeiten und die Bilanz vergangener Saisons.
+- Im Zeitvergleich nach dem Rennen kannst du eine andere Person aus dem Feld auswählen. Die Laufzeit umfasst auch die Schießstandgasse. Die Zeit auf der Matte und die Strafrunden oder Strafsekunden werden separat ausgewiesen. In der Verfolgung siehst du den Startabstand, in der Staffel nur deinen Abschnitt.
 - Nach mehreren Niederlagen gegen dieselbe Person kann der Trainer eine Revanche anbieten. Nur der nächste gemeinsame Einzelstart im Weltcup oder bei der WM zählt dafür.
 - Bestehende Karrieren behalten Kader, Punkte und Rennfolge. Die neuen Saisonstatistiken werden ab dem Update erfasst.
 

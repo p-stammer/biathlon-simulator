@@ -295,6 +295,13 @@ main h2{overflow-wrap:anywhere}
 .board .versus{display:flex;justify-content:space-between;gap:6px;color:#ffce84;background:#56301980;font-size:13px}
 .versus span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .versus span:last-child{flex:none}
+.comparison table{margin:6px 0;font-size:clamp(13px,3.8vw,16px)}
+.comparison th,.comparison td{padding-inline:2px;text-align:right;white-space:nowrap;font-size:inherit}
+.comparison th:first-child{text-align:left}
+.comparison tbody th{color:inherit}
+.comparison tbody tr:last-child{font-weight:600;background:#ffffff09}
+.comparison .ahead{color:var(--blue)}
+.comparison .behind{color:var(--red)}
 .analysis h2{margin-bottom:10px}
 .analysis details{margin-top:14px}
 .analysis summary{cursor:pointer;font-weight:600;color:var(--blue);padding-block:10px}
@@ -327,7 +334,7 @@ main h2{overflow-wrap:anywhere}
 
 .last-run{margin:24px 16px 0}
 
-/* Anstiege und Bergzeiten */
+/* Anstiege */
 .elevation{margin:8px 0 0;background:#081b31;color:white;padding:12px;border-radius:10px;font-variant-numeric:tabular-nums}
 .elevation figcaption{display:flex;align-items:center;justify-content:space-between;font-size:14px;gap:4px}
 .elevation figcaption span{color:#bfd1e7}
@@ -340,8 +347,4 @@ main h2{overflow-wrap:anywhere}
 .elevation strong{color:#ffa0a7}
 .terrain [data-h=hill]{width:72px;margin-top:4px;white-space:pre-line;font-size:13px;line-height:1.3}
 .terrain .climbing{background:#ff8995;color:var(--ink)}
-.mountain table{font-variant-numeric:tabular-nums;margin:6px 0}
-.mountain td,.mountain th{text-align:right;font-size:14px}
-.mountain th:first-child,.mountain td:first-child{text-align:left}
-.mountain .fastest{color:var(--blue)}
 @media(max-width:360px){.elevation figcaption,.elevation p{font-size:13px}.elevation{padding:9px}}

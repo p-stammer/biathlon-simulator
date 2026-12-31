@@ -150,7 +150,7 @@ function smooth(arr, radius) {
 }
 
 /** Positive Höhenmeter der gesamten Runde und zusammenhängende Anstiege.
- * Sehr kleine Wellen zählen zur Höhenbilanz, bekommen aber keine eigene Zeitnahme. */
+ * Sehr kleine Wellen zählen nur zur Höhenbilanz. */
 function terrainStats(t) {
   const climbs = [];
   let gain = 0, steepest = 0;

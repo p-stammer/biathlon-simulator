@@ -326,7 +326,7 @@ export function applyRace(career, race) {
   if (race.service) summary.service = { ...race.service, actual: race.weather.actual, sky: race.weather.sky };
   const updateStory = (me) => {
     report(career, summary, me);
-    if (me) raceAnalysis(career, race, summary);
+    if (me) raceAnalysis(career, race, summary, res);
     summary.achieved = goals(career).filter(([, done], i) => done && !previous[i][1]).map(([name]) => name);
     player.mind.motivation = Math.min(100, player.mind.motivation + summary.achieved.length * 5);
   };

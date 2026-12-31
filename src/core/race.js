@@ -77,11 +77,7 @@ export class Race {
   #buildCheckpoints() {
     const L = this.track.length;
     this.checkpoints = [];
-    this.climbs = [];
     for (let lap = 0; lap < this.def.laps; lap++) {
-      for (const { start, end } of this.track.terrain.climbs) {
-        this.climbs.push({ start: lap * L + start, end: lap * L + end });
-      }
       this.checkpoints.push({ dist: lap * L + L / 3, label: `Runde ${lap + 1}, Zwischenzeit 1` });
       this.checkpoints.push({ dist: lap * L + (2 * L) / 3, label: `Runde ${lap + 1}, Zwischenzeit 2` });
       if (lap < this.def.laps - 1) this.checkpoints.push({ dist: (lap + 1) * L + this.stand.exit, label: `Nach Schießen ${lap + 1}` });
@@ -101,7 +97,7 @@ export class Race {
       athlete: a, isPlayer, bib, startTime, team, leg, phys, calm: entry.calm ?? 0,
       state: 'waiting', track: this.track, dist, d, v: 0, vd: 0, slot: { dist, d },
       energy: 100, cap: 100, blown: false, pulse: 105, work: 0, wearRate: this.wearRate, risk: 0, demand: 0, ratio: 0, draft: 0, tuck: false,
-      lap: 0, climbTimes: [], climbStart: null, shoots: [], series: null, penaltyLeft: 0, timePenalty: 0, crashes: 0, nextCp: 0, lastSplit: null,
+      lap: 0, shoots: [], series: null, penaltyLeft: 0, loopStart: null, loopTime: 0, timePenalty: 0, crashes: 0, nextCp: 0, lastSplit: null,
       finish: null, net: null, pushing: false, phase: this.rng.next() * 6,
       brain: { ...makeBrain(this.rng), tactic: tacticOf(a), opponent: entry.opponent }, ctl: null, ctlAt: -1,
     };
@@ -196,9 +192,7 @@ export class Race {
     });
 
     this.#contacts(list, views, dt);
-    for (const sk of list) {
-      if (track === this.track) this.#timeClimb(sk, dt);
-      if (sk.state !== 'ski') continue;
+    for (const sk of list) if (sk.state === 'ski') {
       // Sicherung: Wer mehrere Sekunden festhängt, darf kurz durch
       sk.stuck = sk.dist - sk.oldDist < 0.15 * dt ? (sk.stuck ?? 0) + dt : 0;
       if (sk.stuck > 3) { sk.freeUntil = this.time + 2; sk.stuck = 0; }
@@ -249,23 +243,9 @@ export class Race {
     const rest = sk.upAt - this.time, hw = sk.track.halfWidth;
     if (rest <= 0) { sk.state = 'ski'; sk.v = 1.5; sk.vd = 0; sk.d = Math.sign(sk.d) * Math.min(Math.abs(sk.d), hw - 0.6); return; }
     const slow = Math.exp(-2.6 * dt);
-    sk.oldDist = sk.dist;
     sk.v *= slow; sk.vd *= slow; sk.dist += sk.v * dt;
-    if (sk.track === this.track) this.#timeClimb(sk, dt);
     sk.d = clamp(sk.d + sk.vd * dt, -hw - 0.9, hw + 0.9);
     if (rest < 1.4) sk.d += (Math.sign(sk.d) * (hw - 0.5) - sk.d) * Math.min(1, 3 * dt);
-  }
-
-  // Messlinien zwischen zwei Zeitschritten interpolieren, auch beim Ausrutschen.
-  #timeClimb(sk, dt) {
-    const gate = this.climbs[sk.climbTimes.length];
-    if (!gate || sk.dist < gate.start || sk.dist <= sk.oldDist) return;
-    const crossing = (s) => this.time - dt * clamp((sk.dist - s) / (sk.dist - sk.oldDist), 0, 1);
-    sk.climbStart ??= crossing(gate.start);
-    if (sk.dist >= gate.end) {
-      sk.climbTimes.push(crossing(gate.end) - sk.climbStart);
-      sk.climbStart = null;
-    }
   }
 
   #progress(sk) {
@@ -341,12 +321,17 @@ export class Race {
       sk.series.nextAt = this.time + sk.series.timing.setup;
       this.emit('range-in', sk);
     } else if (g.phase === 'loop') {
+      sk.loopStart = this.time;
       sk.state = 'ski'; sk.track = this.penalty; sk.dist = 0; sk.d = 0; sk.vd = 0; sk.via = null;
     } else this.#rejoin(sk);
   }
 
   #toCourse(sk, from) {
-    if (sk.track === this.penalty) { sk.state = 'range'; sk.track = this.track; sk.penaltyLeft = 0; sk.ctl = null; sk.via = null; }
+    if (sk.track === this.penalty) {
+      if (sk.loopStart != null) sk.loopTime += this.time - sk.loopStart;
+      sk.loopStart = null;
+      sk.state = 'range'; sk.track = this.track; sk.penaltyLeft = 0; sk.ctl = null; sk.via = null;
+    }
     sk.laneOut = this.#openLine(sk);
     const { lastS, aisle } = this.stand, back = from[0] < lastS ? [[Math.min(from[0] + 3.2, lastS + 1.5), aisle]] : [];
     if (back.length && back[0][0] < lastS + 0.5) back.push([lastS + 1.5, aisle]); // Gasse bis zum Ende, erst dann hinüber auf die Strecke
@@ -466,9 +451,16 @@ export class Race {
     return this.skiers.slice().sort((a, b) => a.net - b.net).map((s, i, all) => ({
       rank: i + 1, sk: s, athlete: s.athlete, nation: s.athlete.nation, net: s.net, gap: s.net - all[0].net,
       misses: s.shoots.reduce((m, x) => m + x.misses, 0), shoots: s.shoots, crashes: s.crashes,
-      skiTime: s.net - s.shoots.reduce((m, x) => m + x.time, 0),
+      skiTime: raceTimes(s).ski,
     }));
   }
+}
+
+// Nur der eigene Abschnitt. Die Gasse zur Matte und zurück zählt zur Laufzeit.
+export function raceTimes(sk) {
+  const shooting = sk.shoots.reduce((sum, shot) => sum + shot.matTime, 0);
+  const ski = sk.finish - sk.startTime - shooting - sk.loopTime;
+  return { ski, shooting, penalty: sk.loopTime + sk.timePenalty };
 }
 
 function gridSlot(i) {

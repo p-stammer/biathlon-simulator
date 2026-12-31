@@ -118,3 +118,61 @@ test('Rennanalyse bleibt nach dem IBU-Wochenende erhalten und ist als JSON speic
   }
   assert.deepEqual(JSON.parse(JSON.stringify(c)).lastRace.analysis, a);
 });
+
+test('Zeitvergleich trennt mehrere Strafrunden von der Lauf- und Schießzeit', () => {
+  const race = new Race({ format: 'sprint', venue: 'oslo', length: 'short', rng: rng(7),
+    entries: [{ athlete: athlete({ id: 'me' }) }], playerId: 'me' });
+  const sk = race.player;
+  let loopTime = 0, visits = 0;
+  while (!race.finished && race.time < 900) {
+    if (sk.via?.phase === 'mat' && !sk.series.shots.length) {
+      for (let i = 0; i < 5; i++) race.fire(sk, i, i >= sk.lap);
+    }
+    const before = sk.track;
+    race.step(0.1);
+    if (before === race.penalty) loopTime += 0.1;
+    else if (sk.track === race.penalty) visits++;
+  }
+  assert.ok(race.finished);
+  assert.equal(visits, 2);
+  assert.deepEqual(sk.shoots.map((shot) => shot.misses), [1, 2]);
+  assert.ok(Math.abs(loopTime - sk.loopTime) < 1e-6);
+  const shooting = sk.shoots.reduce((sum, shot) => sum + shot.matTime, 0);
+  assert.ok(Math.abs(race.results()[0].skiTime + shooting + loopTime - sk.net) < 1e-6);
+});
+
+test('Zeitvergleich berücksichtigt Strafsekunden im Einzel und den Startabstand in der Verfolgung', () => {
+  for (const format of ['individual', 'pursuit', 'mass']) {
+    const c = event();
+    const entries = [getPlayer(c), ...c.athletes.filter((a) => !a.isPlayer).slice(0, 3)]
+      .map((athlete, i) => ({ athlete, startGap: i * 7 }));
+    const race = new Race({ format, venue: 'oslo', length: 'short', rng: rng(17), entries });
+    race.fastForward(() => false);
+    const result = applyRace(c, race);
+    for (const row of result.rows) {
+      const t = row.times;
+      const sk = race.skiers.find((s) => s.athlete.id === row.id);
+      assert.ok(Math.abs(t.ski + t.shooting + t.penalty + (t.start ?? 0) - row.net) < 1e-6);
+      assert.equal(t.start, format === 'pursuit' ? sk.startTime : undefined);
+      assert.equal(t.penalty, format === 'individual' ? row.misses * race.cfg.timePenalty : sk.loopTime);
+      assert.equal(t.penalty > 0, row.misses > 0);
+    }
+    assert.deepEqual(JSON.parse(JSON.stringify(c)).lastRace.rows, result.rows);
+  }
+});
+
+test('Die Staffel vergleicht bei allen Teams denselben Abschnitt ab dem Wechsel', () => {
+  const c = make(92, { klass: 'star' });
+  while (c.phase !== 'event') train(c, 'light', 'balanced');
+  c.eventIndex = 1;
+  c.raceIndex = 2;
+  const r = buildRace(c, false, 2);
+  r.fastForward(() => false);
+  const result = applyRace(c, r);
+  assert.equal(result.analysis.leg, 3);
+  for (const row of result.rows) {
+    const team = r.teams.find((t) => t.nation === row.nation);
+    const { ski, shooting, penalty } = row.times;
+    assert.ok(Math.abs(ski + shooting + penalty - (team.runners[2].finish - team.runners[1].finish)) < 1e-6);
+  }
+});

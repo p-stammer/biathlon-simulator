@@ -276,14 +276,35 @@ export function moreScreen(career, assist) {
   <section><h2>Spielstand</h2><p class="hint">Er liegt nur auf diesem Gerät.${document.documentElement.dataset.view ? ` Bildschirm: ${document.documentElement.dataset.view}` : ''}</p><div class="col"><button data-act="export">Spielstand sichern</button><label class="file">Spielstand laden<input type="file" accept="application/json,.json" data-import></label><button data-act="menu">Zum Hauptmenü</button></div></section>`);
 }
 
-function mountainReport(m) {
-  if (!m) return '';
-  const best = m.laps[0].map((_, j) => Math.min(...m.laps.map((lap) => lap[j])));
-  const rows = m.laps.map((lap, i) => `<tr><td>${i + 1}</td>${lap.map((t, j) => `<td class="${t === best[j] ? 'fastest' : ''}">${n1(t)}</td>`).join('')}</tr>`).join('');
-  return `<div class="mountain"><h3>Bergwertung <output>Platz ${esc(m.rank)} von ${esc(m.field)}</output></h3>
-    <p>${formatTime(m.total)} bergauf · ${m.rank === 1 ? 'Schnellste Bergzeit' : `${n1(m.gap)} s Rückstand`}</p>
-    <table><thead><tr><th>Runde</th>${m.laps[0].map((_, i) => `<th>Berg ${i + 1}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table>
-    <small>Zeit in Sekunden · Deine Bestzeit je Anstieg ist grün.</small></div>`;
+export function comparisonRows(s, index) {
+  const mine = s.rows.find((row) => row.me).times, other = s.rows[index].times;
+  const total = (t) => t.ski + t.shooting + t.penalty + (t.start ?? 0);
+  const line = (label, a, b) => {
+    const diff = Math.round((a - b) * 10) / 10;
+    const sign = diff < 0 ? '−' : diff > 0 ? '+' : '';
+    return `<tr><th scope="row">${label}</th><td>${formatTime(a)}</td><td>${formatTime(b)}</td>
+      <td class="${diff < 0 ? 'ahead' : diff > 0 ? 'behind' : ''}">${sign}${n1(Math.abs(diff))} s</td></tr>`;
+  };
+  return (s.format === 'pursuit' ? line('Startabstand', mine.start, other.start) : '')
+    + line('Laufzeit', mine.ski, other.ski)
+    + line('Schießzeit', mine.shooting, other.shooting)
+    + line(s.format === 'individual' ? 'Strafzeit' : 'Strafrunden', mine.penalty, other.penalty)
+    + line(s.format === 'relay' ? 'Abschnitt' : 'Gesamt', total(mine), total(other));
+}
+
+function timeComparison(s) {
+  if (!s.rows?.some((row) => row.me && row.times) || s.rows.length < 2) return '';
+  const mine = s.rows.findIndex((row) => row.me);
+  const index = mine === 0 ? 1 : mine - 1;
+  const options = s.rows.map((row, i) => row.me ? '' :
+    `<option value="${i}" ${i === index ? 'selected' : ''}>${esc(row.rank)}. ${esc(row.name)}</option>`).join('');
+  return `<div class="comparison">
+    <h3>Zeitvergleich${s.analysis.leg ? ` · ${esc(s.analysis.leg)}. Staffelabschnitt` : ''}</h3>
+    <select aria-label="Vergleichen mit" data-compare>${options}</select>
+    <table><thead><tr><th>Zeit</th><th>Du</th><th>Vergleich</th><th>Differenz</th></tr></thead>
+      <tbody aria-live="polite">${comparisonRows(s, index)}</tbody></table>
+    <small>− schneller · + langsamer<br>Die Schießstandgasse zählt zur Laufzeit.</small>
+  </div>`;
 }
 
 function raceReport(s) {
@@ -301,10 +322,10 @@ function raceReport(s) {
     <h2>Am Schießstand</h2>${details}
     <p class="hint">Puls bei Ankunft und Zeit auf der Matte. ${a.penalty ? `${a.penalty} Strafsekunden.` : ''}${a.crashes ? ` Stürze · ${a.crashes}` : ''}</p>
     ${delta ? `<p class="news ${a.delta < 0 ? 'good' : ''}">${delta}</p>` : ''}
-    ${mountainReport(a.mountain)}
+    ${timeComparison(s)}
     ${service ? `<h3>Skiservice <small>${esc(service.actual)} °C · ${esc(service.sky)}</small></h3>
       <p>${SKI_TYPES[service.ski]} · Wachs ${WAX[service.wax]} · ${waxLabel(service.quality)}</p>` : ''}
-    ${trend ? `<details><summary>Zwischenzeiten und Platzierungen</summary>${trend}</details>` : `<p>Deine Staffelzeit · ${formatTime(a.net)}</p>`}
+    ${trend ? `<details><summary>Zwischenzeiten und Platzierungen</summary>${trend}</details>` : a.leg ? '' : `<p>Deine Staffelzeit · ${formatTime(a.net)}</p>`}
   </section>`;
 }
 

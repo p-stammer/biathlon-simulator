@@ -6,7 +6,7 @@ import { CALENDAR, applyRace, buildRace, createCareer, getPlayer, newSeason, pla
 import { ceremony } from './render/podium.js';
 import { AvatarPreview } from './render/preview.js';
 import { RaceView } from './ui/raceView.js';
-import { athleteScreen, createScreen, draftFor, homeScreen, menuScreen, moreScreen, resultScreen, tableScreen } from './ui/screens.js';
+import { athleteScreen, comparisonRows, createScreen, draftFor, homeScreen, menuScreen, moreScreen, resultScreen, tableScreen } from './ui/screens.js';
 import { check, exportCareer, loadCareer, saveCareer } from './ui/store.js';
 
 const app = document.getElementById('app');
@@ -196,7 +196,10 @@ app.addEventListener('input', (e) => {
   if (e.target.type === 'range') preview?.show(draft);
 });
 app.addEventListener('change', async (e) => {
-  if (e.target.matches?.('[data-peak]') && career.phase === 'offseason') {
+  if (e.target.matches?.('[data-compare]')) {
+    const table = e.target.closest('.comparison').querySelector('tbody');
+    table.innerHTML = comparisonRows(result ?? career.lastRace, Number(e.target.value));
+  } else if (e.target.matches?.('[data-peak]') && career.phase === 'offseason') {
     const index = Number(e.target.value);
     career.story.peak = CALENDAR[index - 1] ? index : null;
     commit();

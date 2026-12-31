@@ -33,21 +33,17 @@ test('Kurzprofile unterscheiden sich bei Anzahl, Höhenmetern und maximaler Stei
   }
 });
 
-test('Alle kurzen Sprints bleiben für unterschiedliche Leistungsstufen fahrbar und messen jeden Anstieg', () => {
+test('Alle kurzen Sprints bleiben für unterschiedliche Leistungsstufen fahrbar', () => {
   for (const venue in VENUES) {
     const r = new Race({ format: 'sprint', venue, length: 'short', rng: rng(7),
       entries: [42, 75, 90].map((v) => ({ athlete: athlete({ skills: skills(v) }) })) });
     r.fastForward(() => r.time > 800);
     assert.ok(r.finished, venue);
-    for (const sk of r.skiers) {
-      assert.equal(sk.climbTimes.length, 3 * r.track.terrain.climbs.length, venue);
-      assert.ok(sk.climbTimes.every((t) => Number.isFinite(t) && t > 0));
-      assert.ok(sk.climbTimes.reduce((a, b) => a + b) < sk.net);
-    }
+    assert.ok(r.skiers.every((sk) => Number.isFinite(sk.net) && sk.net > 0), venue);
   }
 });
 
-test('Bergwertung, alte Bestzeit und neuer Kurzrekord bleiben im Spielstand erhalten', () => {
+test('Alte Bestzeit und neuer Kurzrekord bleiben im Spielstand erhalten', () => {
   const c = make(76, { klass: 'talent' });
   while (c.phase !== 'event') train(c, 'light', 'balanced');
   const key = 'ibu/kontiolahti/sprint/short/normal';
@@ -55,29 +51,9 @@ test('Bergwertung, alte Bestzeit und neuer Kurzrekord bleiben im Spielstand erha
   const r = buildRace(c, false);
   r.fastForward(() => false);
   const result = applyRace(c, r);
-  const a = result.analysis, m = a.mountain;
-  const total = (s) => s.climbTimes.reduce((a, b) => a + b);
-  assert.equal(m.total, total(r.skiers.find((s) => s.athlete.isPlayer)));
-  assert.equal(m.laps.length, 3);
-  assert.ok(m.laps.every((lap) => lap.length === 1));
-  assert.equal(m.rank, 1 + r.skiers.filter((s) => total(s) < m.total).length);
-  assert.equal(m.gap, m.total - Math.min(...r.skiers.map(total)));
+  const a = result.analysis;
   assert.equal(a.delta, undefined);
   const saved = JSON.parse(JSON.stringify(c));
   assert.equal(saved.records[key], 90);
   assert.equal(saved.records[key + '/v2'], a.net);
-  assert.deepEqual(saved.lastRace.analysis.mountain, m);
-});
-
-test('In der Staffel gilt die Bergwertung nur für den eigenen Abschnitt', () => {
-  const c = make(92, { klass: 'star' });
-  while (c.phase !== 'event') train(c, 'light', 'balanced');
-  c.eventIndex = 1;
-  c.raceIndex = 2;
-  const r = buildRace(c, false, 2);
-  r.fastForward(() => false);
-  const result = applyRace(c, r);
-  assert.equal(result.analysis.mountain.field, r.teams.length);
-  assert.equal(result.analysis.mountain.laps.length, 3);
-  assert.ok(result.analysis.mountain.laps.every((lap) => lap.length === 2));
 });
