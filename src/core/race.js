@@ -1,7 +1,7 @@
 import { clamp } from './rng.js';
 import { derive } from './attributes.js';
 import { BOX_LEN, BOX_WIDTH, draftFactor, stepSkier, updateEnergy } from './physics.js';
-import { makeBrain, think } from './ai.js';
+import { makeBrain, tacticOf, think } from './ai.js';
 import { hitChance, shotTiming } from './shooting.js';
 import { courseTrack, glidePath, penaltyTrack, standLayout } from './track.js';
 import { VENUES } from '../data/venues.js';
@@ -90,6 +90,8 @@ export class Race {
     const isPlayer = a.id === this.playerId;
     const phys = derive(a, { fatigue: entry.fatigue, wax: entry.wax, cpFactor: a.id === this.playerId || a.isPlayer ? 1 : this.diff.cp });
     phys.cp *= entry.power ?? 1;
+    phys.grip *= entry.equipment?.grip ?? 1;
+    phys.mu *= entry.equipment?.resistance ?? 1;
     phys.tank *= this.cfg.tank; // kurze Rennen: Energie leert und füllt sich schneller
     const sk = {
       athlete: a, isPlayer, bib, startTime, team, leg, phys, calm: entry.calm ?? 0,
@@ -97,7 +99,7 @@ export class Race {
       energy: 100, cap: 100, blown: false, pulse: 105, work: 0, wearRate: this.wearRate, risk: 0, demand: 0, ratio: 0, draft: 0, tuck: false,
       lap: 0, shoots: [], series: null, penaltyLeft: 0, timePenalty: 0, crashes: 0, nextCp: 0, lastSplit: null,
       finish: null, net: null, pushing: false, phase: this.rng.next() * 6,
-      brain: makeBrain(this.rng), ctl: null, ctlAt: -1,
+      brain: { ...makeBrain(this.rng), tactic: tacticOf(a), opponent: entry.opponent }, ctl: null, ctlAt: -1,
     };
     this.skiers.push(sk);
     return sk;
@@ -173,7 +175,7 @@ export class Race {
           ahead, behind: gather(i, -1, 10, 2), last, massed: this.massed,
           progress: clamp(sk.dist / this.total, 0, 1),
           remaining: this.total - sk.dist,
-          toRange: last ? 1e9 : (sk.lap + 1) * this.track.length - sk.dist,
+          toRange: last ? 1e9 : (sk.lap + 1) * this.track.length - this.stand.fork - sk.dist,
         }, this, THINK_EVERY);
         sk.ctl = ctl; sk.ctlAt = this.time;
         // Seltener Fahrfehler in schnellen Kurven, bei schwachem Ski-Handling häufiger
@@ -315,6 +317,7 @@ export class Race {
     if (g.x < g.path.length) return;
     if (g.phase === 'in') {
       g.phase = 'mat'; g.since = this.time; sk.v = 0; sk.ratio = 0;
+      sk.series.arrivalPulse = Math.round(sk.pulse);
       sk.series.nextAt = this.time + sk.series.timing.setup;
       this.emit('range-in', sk);
     } else if (g.phase === 'loop') {
@@ -360,7 +363,7 @@ export class Race {
     const s = sk.series;
     const misses = s.hits.filter((h) => !h).length;
     const spares = Math.max(0, s.shots.length - 5);
-    sk.shoots.push({ position: s.position, misses, spares, time: this.time - s.enteredAt });
+    sk.shoots.push({ position: s.position, misses, spares, matTime: this.time - sk.via.since, pulse: s.arrivalPulse, hits: s.hits.slice(), time: this.time - s.enteredAt });
     if (sk.team) { sk.team.misses += misses; sk.team.spares += spares; }
     sk.series = null;
     this.emit('range-out', sk, { misses });

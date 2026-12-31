@@ -1,5 +1,8 @@
 import { lerp } from './rng.js';
 
+const FIRST = 7, LANES = 30, GAP = 1.5;
+const RANGE_END = FIRST + LANES * GAP;
+const STADIUM_EXIT = RANGE_END + 17;
 const STEP = 2; // Meter zwischen zwei Stützpunkten
 
 /**
@@ -7,7 +10,7 @@ const STEP = 2; // Meter zwischen zwei Stützpunkten
  * Physik (Steigung, Krümmung) und Geometrie (x, y, z) liegen in gleich weit entfernten Stützpunkten.
  */
 export class Track {
-  constructor({ name, segments, scale = 1, halfWidth = 3.4, kind = 'main', flat = 0, soft = 5, plunge = 1.2 }) {
+  constructor({ name, segments, scale = 1, halfWidth = 3.4, kind = 'main', flat = 0, flatAfter = flat, soft = 5, plunge = 1.2 }) {
     this.name = name;
     this.plunge = plunge;
     this.kind = kind;
@@ -28,11 +31,11 @@ export class Track {
     }
     grade = smooth(grade, soft);
     curve = smooth(curve, 3);
-    // Runde muss auf gleicher Höhe enden; das Stadion (flat Meter vor und nach der Linie) bleibt eben
-    const level = (j) => { const s = j * this.step; return s < flat || s > this.length - flat; };
+    // Runde muss auf gleicher Höhe enden; die gesamte Ein- und Ausfahrt bleibt eben
+    const level = (j) => { const s = j * this.step; return s < flatAfter || s > this.length - flat; };
     let sum = 0, hilly = 0;
-    for (let j = 0; j < n; j++) if (flat && level(j)) grade[j] = 0; else { sum += grade[j]; hilly++; }
-    for (let j = 0; j < n; j++) if (!(flat && level(j))) grade[j] -= sum / hilly;
+    for (let j = 0; j < n; j++) if (level(j)) grade[j] = 0; else { sum += grade[j]; hilly++; }
+    for (let j = 0; j < n; j++) if (!level(j)) grade[j] -= sum / hilly;
     this.grade = grade;
     this.curve = curve;
     if (flat) this.#closeExactly((j) => j * this.step < segs[0].len + 6 || j * this.step > this.length - segs.at(-1).len - 6);
@@ -142,7 +145,9 @@ export function courseTrack(venue, scale = 1) {
       return { len: Math.max(len * scale, min), min, grade: grade * (tight ? 1.25 : 1.15), turn: (turn * Math.PI) / 180 };
     });
     closeLoop(segs);
-    courses.set(key, new Track({ name: venue.name, segments: segs.map((s) => [s.len, s.grade, (s.turn * 180) / Math.PI]), flat: tight ? 34 : 50, soft: tight ? 3 : 5, plunge: tight ? 1.7 : 1.25 }));
+    courses.set(key, new Track({ name: venue.name, segments: segs.map((s) => [s.len, s.grade, (s.turn * 180) / Math.PI]), flat: tight ? 34 : 50,
+      // Auch das Ende der präparierten Rückspur (+5 m) liegt auf Stadionhöhe.
+      flatAfter: STADIUM_EXIT + 5 + STEP, soft: tight ? 3 : 5, plunge: tight ? 1.7 : 1.25 }));
   }
   return courses.get(key);
 }
@@ -187,12 +192,12 @@ function closeLoop(segs) {
  */
 export function standLayout(track, penalty) {
   const straight = (dir) => { let s = 0; while (s < 200 && Math.abs(track.curveAt(dir * s)) < 1 / 400) s++; return s; };
-  const ahead = straight(1), back = straight(-1), hw = track.halfWidth, gap = 1.5, first = 7;
-  const lanes = 30;
-  const lastS = first + lanes * gap, mat = -(hw + 7.5), aisle = mat + 3;
+  const ahead = straight(1), back = straight(-1), hw = track.halfWidth, gap = GAP, first = FIRST;
+  const lanes = LANES;
+  const lastS = RANGE_END, mat = -(hw + 7.5), aisle = mat + 3;
   return {
     ahead, back, lanes, gap, first, lastS, laneS: (i) => first + (i + 0.5) * gap, mat, aisle, targets: mat - 36,
-    fork: Math.min(31, back - 3), gore: -(hw + 2.5), start: 32, exit: lastS + 17,
+    fork: Math.min(31, back - 3), gore: -(hw + 2.5), start: 32, exit: STADIUM_EXIT,
     loop: { s: lastS + 7, d: aisle - 1.2, straight: penalty.straight, r: penalty.radius },
   };
 }

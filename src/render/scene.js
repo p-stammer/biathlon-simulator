@@ -78,7 +78,9 @@ export class RaceScene {
     // Durchziehende Schneeschauer. Die Wetterlage des Orts bestimmt die Grundbewölkung.
     const T = this.theme;
     const wave = 0.5 + 0.5 * Math.sin(this.clock * 0.096 + this.race.wind * 4);
-    const cover = Math.min(1, T.snowfall * 0.82 + wave * 0.8);
+    const weather = this.race.weather;
+    const cover = !weather ? Math.min(1, T.snowfall * 0.82 + wave * 0.8)
+      : weather.snow ? 0.62 + wave * 0.38 : weather.sky === 'Klar' ? wave * 0.24 : 0.42 + wave * 0.33;
     this.sun.intensity = T.sunPower * (1 - 0.59 * cover);
     this.fill.intensity = T.ambient * (1 + 0.13 * cover);
     this.world.update(dt, this.camera, cover);

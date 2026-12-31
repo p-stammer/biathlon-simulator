@@ -41,7 +41,7 @@ export class Stadium {
   }
   /** Bandenreihe mit wechselnder Werbung; face = Blickrichtung der Schrift. */
   boards(x, from, to, side) {
-    const texts = ['BIATHLON WELTCUP', this.name, 'SAISON 2026/27', this.name];
+    const texts = [this.race.competition ?? 'BIATHLON WELTCUP', this.name, `SAISON ${this.race.season ?? '2026/27'}`, this.name];
     const n = Math.max(1, Math.round((to - from) / 5)), len = (to - from) / n;
     for (let i = 0; i < n; i++) {
       const s = from + (i + 0.5) * len, dark = i % 2;
@@ -90,7 +90,7 @@ export class Stadium {
     // Siegerpodest vor der Pressewand
     const ps = start + 11;
     if (ps < this.stand.ahead - 6) {
-      this.put(box(7, 3, 0.2), WHITE, hw + 7.4, 1.5, ps + 1.6); this.label('BIATHLON WELTCUP', hw + 7.4, 2.2, ps + 1.48, 6.4, 0.9, 0, WHITE, main); this.label(this.name, hw + 7.4, 1.2, ps + 1.48, 6.4, 0.9, 0, main);
+      this.put(box(7, 3, 0.2), WHITE, hw + 7.4, 1.5, ps + 1.6); this.label(this.race.competition ?? 'BIATHLON WELTCUP', hw + 7.4, 2.2, ps + 1.48, 6.4, 0.9, 0, WHITE, main); this.label(this.name, hw + 7.4, 1.2, ps + 1.48, 6.4, 0.9, 0, main);
       for (const [x, h, c] of [[0, 0.8, '#ffd60a'], [-1.4, 0.55, '#c9d2e3'], [1.4, 0.35, '#c98a4e']]) { this.put(box(1.35, h, 1.1), c, hw + 7.4 + x, h / 2, ps); }
     }
   }
@@ -101,7 +101,7 @@ export class Stadium {
     this.put(box(hw * 2, 0.014, 0.16), '#d6173a', 0, 0.05, s);
     for (const x of [-w, w]) { this.put(tube(0.42, 0.52, 3.6, 10), INK, x, 1.8, s); this.put(tube(0.44, 0.44, 0.3, 10), '#58fadb', x, 2.6, s); }
     this.put(box(w * 2 + 0.9, 0.95, 0.8), INK, 0, 3.95, s); this.put(box(w * 2 + 1, 0.1, 0.86), '#58fadb', 0, 4.46, s);
-    this.label('START', 0, 3.95, s - 0.42, 4.4, 0.8, 0, INK); this.label('BIATHLON WELTCUP', 0, 3.95, s + 0.42, 6, 0.8, Math.PI, INK);
+    this.label('START', 0, 3.95, s - 0.42, 4.4, 0.8, 0, INK); this.label(this.race.competition ?? 'BIATHLON WELTCUP', 0, 3.95, s + 0.42, 6, 0.8, Math.PI, INK);
     this.put(box(1.3, 2.1, 1.3), INK, hw + 1.9, 1.05, s - 3); this.label('0:00', hw + 1.24, 1.5, s - 3, 1.1, 0.7, -Math.PI / 2, '#000000', '#ff5a3c'); // Startuhr
   }
 

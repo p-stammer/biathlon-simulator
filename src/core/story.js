@@ -80,6 +80,14 @@ export function report(c, summary, me) {
   const shots = me.shoots.length * 5;
   s.clean += me.shoots.filter((n) => !n).length;
   s.last = { place, rank: me.rank, ibu: !!summary.ibu, hits: shots - me.misses, shots };
+  const opponent = s.challenge && !summary.ibu && summary.rows.find((row) => row.id === s.challenge);
+  if (opponent) {
+    const won = me.rank < opponent.rank;
+    m.trust = bounded(m.trust + (won ? 8 : -3));
+    summary.challenge = { name: opponent.name, won };
+    headline(c, won ? `${p.last} gewinnt die Revanche gegen ${opponent.name} in ${place}.` : `${opponent.name} wehrt die Revanche von ${p.last} in ${place} ab.`);
+    delete s.challenge;
+  }
   if (s.promise) {
     const kept = me.misses <= 1;
     const change = kept ? 10 : -5;
@@ -111,6 +119,7 @@ export function report(c, summary, me) {
 }
 
 const options = {
+  challenge: ['Revanche annehmen', 'Vertrauen bei Sieg +8, sonst −3'],
   promise: ['Höchstens einen Fehler versprechen', 'Vertrauen bei Erfolg +10, sonst −5'],
   range: ['Extra Schießtraining', '+1 Schießpunkt · +9 Müdigkeit'],
   rest: ['Freier Tag', '−12 Müdigkeit · −3 Fitness'],
@@ -123,6 +132,8 @@ const options = {
 export function coachMessage(c) {
   const s = c.story, p = player(c), last = s.last;
   if (s.response || c.phase !== 'week') return null;
+  const rival = c.athletes.find((a) => a.id === c.rivalId);
+  const streak = c.duels?.[c.rivalId]?.streak;
   let text, keys;
   if (s.peak === c.eventIndex + 1) {
     text = 'Auf dieses Wochenende haben wir hingearbeitet. Willst du dich für das erste Rennen auf ein Schießziel festlegen?';
@@ -130,6 +141,9 @@ export function coachMessage(c) {
   } else if (p.fatigue >= 40) {
     text = 'Du wirkst müde. Sollen wir den nächsten Belastungstag streichen?';
     keys = ['rest', 'calm'];
+  } else if (rival && streak <= -2 && !s.challenge && !last?.ibu) {
+    text = `${rival.last} hat dich ${-streak} Mal in Folge geschlagen. Traust du dir die Revanche beim nächsten gemeinsamen Einzelstart dieser Saison zu?`;
+    keys = ['challenge', 'calm'];
   } else if (last && last.hits / last.shots < 0.75) {
     text = `In ${last.place} hast du ${last.hits} von ${last.shots} Scheiben getroffen. Woran arbeiten wir vor dem nächsten Start?`;
     keys = ['range', 'promise'];
@@ -155,6 +169,7 @@ export function coachMessage(c) {
 export function answerCoach(c, key) {
   if (!coachMessage(c)?.choices.some((o) => o.key === key)) return false;
   const p = player(c), m = p.mind;
+  if (key === 'challenge') c.story.challenge = c.rivalId;
   if (key === 'promise') c.story.promise = true;
   if (key === 'range') { c.pools.shooting++; p.fatigue = clamp(p.fatigue + 9, 0, 100); }
   if (key === 'rest') { p.fatigue = clamp(p.fatigue - 12, 0, 100); m.fitness = bounded(m.fitness - 3); }

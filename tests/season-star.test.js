@@ -8,9 +8,15 @@ test('Weltstar bleibt im Team, kämpft um die Gesamtwertung und startet in die n
   assert.ok(playSeason(star).every(Boolean));
   assert.ok(standings(star).indexOf(getPlayer(star)) < 8);
   assert.ok(standings(star)[0].points.total > 500);
+  assert.equal(star.story.results.length, star.stats.races);
+  assert.ok(Object.keys(star.records).length > 0);
+  assert.ok(!Object.keys(star.records).some((key) => /pursuit|relay/.test(key)));
   const json = JSON.parse(JSON.stringify(star)); // Speicherstand bleibt spielbar
   newSeason(json);
   assert.equal(json.phase, 'offseason');
+  assert.deepEqual(json.history[0].results, star.story.results);
+  assert.deepEqual(json.records, star.records);
+  assert.equal(json.story.results?.length ?? 0, 0);
   assert.equal(getPlayer(json).age, 29);
   train(json, 'hard', 'shooting');
 });

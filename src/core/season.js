@@ -1,4 +1,6 @@
-import { condition, goals, report, startChapter, trainMind } from './story.js';
+import { raceAnalysis } from './analysis.js';
+import { prepareSkis, raceWeather, waxTip } from './service.js';
+import { condition, goals, headline, report, startChapter, trainMind } from './story.js';
 import { Rng, clamp } from './rng.js';
 import { ATTRS, CLASSES, POOLS, MAX_RATING, devFactor, overall } from './attributes.js';
 import { FORMATS, Race } from './race.js';
@@ -224,6 +226,7 @@ export function playerStarts(career) {
   return startField(career).some((e) => (e.legs ? e.legs.some((l) => l.athlete.isPlayer) : e.athlete.isPlayer));
 }
 
+export const eventWeather = (c) => raceWeather(c, currentEvent(c).venue, ibuPending(c));
 export const waxLabel = (w) => (w > 1 ? 'hervorragend' : w > 0.35 ? 'gut' : w > -0.35 ? 'normal' : w > -1 ? 'eher stumpf' : 'schlecht');
 
 /** Baut das nächste Rennen. manual = Spieler steuert selbst, sonst übernimmt die KI. */
@@ -231,12 +234,18 @@ export function buildRace(career, manual, relayLeg = 3) {
   const rng = rngFor(career);
   const format = currentFormat(career);
   let entries = startField(career);
-  const nationWax = {};
+  const nationWax = {}, weather = eventWeather(career);
+  const rival = !ibuPending(career) && !FORMATS[format].legs ? rivalOf(career).id : null;
+  let service;
   const prep = (e) => {
     const a = e.athlete;
     nationWax[a.nation] ??= rng.gauss() * 0.75;
     const form = a.isPlayer ? condition(career) : {};
-    return { ...e, power: form.power, calm: form.calm, fatigue: a.fatigue, wax: clamp(nationWax[a.nation] + rng.gauss() * 0.5, -2, 2) };
+    const choice = a.isPlayer ? career.service : { wax: waxTip(weather.forecast) };
+    const equipment = prepareSkis(weather, choice, nationWax[a.nation] * 0.55 + rng.gauss() * 0.28);
+    if (a.isPlayer) service = equipment;
+    const opponent = a.isPlayer ? rival : a.id === rival ? 'player' : null;
+    return { ...e, opponent, power: form.power, calm: form.calm, fatigue: a.fatigue, wax: equipment.quality, equipment };
   };
   if (FORMATS[format].legs) {
     entries = entries.map((t) => {
@@ -259,6 +268,11 @@ export function buildRace(career, manual, relayLeg = 3) {
     playerId: manual ? 'player' : null,
   });
   race.ibu = ibuPending(career);
+  race.competition = race.ibu ? 'IBU-CUP' : currentEvent(career).champs ? 'BIATHLON WM' : 'BIATHLON WELTCUP';
+  race.season = seasonLabel(career);
+  race.weather = weather;
+  race.wind = weather.wind;
+  race.service = service;
   return race;
 }
 
@@ -280,7 +294,18 @@ function recordDuels(career, rows, me) {
   for (const r of rows) {
     if (r.me) continue;
     const d = career.duels[r.id] ??= { wins: 0, losses: 0, gap: 0, misses: 0, otherMisses: 0 };
-    if (me.rank < r.rank) d.wins++;
+    const won = me.rank < r.rank;
+    const run = d.streak ?? 0;
+    d.streak = won ? Math.max(0, run) + 1 : Math.min(0, run) - 1;
+    d.recent = [...(d.recent ?? []), won].slice(-5);
+    if (r.id === career.rivalId) {
+      const player = getPlayer(career);
+      if (d.streak === 3 || (won && run <= -2)) {
+        player.mind.confidence = Math.min(100, player.mind.confidence + 5);
+        headline(career, d.streak === 3 ? `${player.last} schlägt ${r.name} zum dritten Mal in Folge.` : `${player.last} beendet die Niederlagenserie gegen ${r.name}.`);
+      } else if (d.streak === -3) headline(career, `${r.name} gewinnt das dritte Duell in Folge gegen ${player.last}.`);
+    }
+    if (won) d.wins++;
     else d.losses++;
     d.gap += me.net - r.net;
     d.misses += me.misses;
@@ -298,8 +323,10 @@ export function applyRace(career, race) {
   const previous = goals(career);
   const summary = { format, venue: event.venue, champs: !!event.champs, rows: [], playerRank: null, points: 0 };
 
+  if (race.service) summary.service = { ...race.service, actual: race.weather.actual, sky: race.weather.sky };
   const updateStory = (me) => {
     report(career, summary, me);
+    if (me) raceAnalysis(career, race, summary);
     summary.achieved = goals(career).filter(([, done], i) => done && !previous[i][1]).map(([name]) => name);
     player.mind.motivation = Math.min(100, player.mind.motivation + summary.achieved.length * 5);
   };
@@ -354,7 +381,7 @@ export function applyRace(career, race) {
     if (!race.teams) stats.best = Math.min(stats.best ?? 999, summary.playerRank);
   }
   updateStory(summary.rows.find((row) => row.me));
-  career.lastRace = summary;
+  if (summary.playerRank) career.lastRace = summary;
   career.raceIndex++;
   if (career.raceIndex >= event.races.length) endEvent(career, player);
   return summary;
@@ -372,7 +399,7 @@ function endEvent(career, player) {
   const rank = table.indexOf(player) + 1;
   const globes = ['total', 'sprint', 'individual', 'pursuit', 'mass'].filter((k) => player.points[k] > 0 && standings(career, k)[0] === player);
   career.stats.globes += globes.length;
-  career.history.push({ goals: goals(career), season: seasonLabel(career), rank, points: player.points.total, globes, winner: fullName(table[0]), overall: Math.round(overall(player.skills)) });
+  career.history.push({ results: career.story.results ?? [], goals: goals(career), season: seasonLabel(career), rank, points: player.points.total, globes, winner: fullName(table[0]), overall: Math.round(overall(player.skills)) });
 }
 
 /** Saisonwechsel: alle werden ein Jahr älter, Rücktritte und Nachwuchs. */

@@ -1,3 +1,4 @@
+import { SKI_TYPES, WAX } from './core/service.js';
 import { answerCoach } from './core/story.js';
 import { setSound } from './ui/audio.js';
 import { ATTRS, CLASSES, MIN_RATING, pointsLeft } from './core/attributes.js';
@@ -153,6 +154,11 @@ app.addEventListener('click', (e) => {
   else if (b.dataset.answer) { if (answerCoach(career, b.dataset.answer)) commit(false); }
   else if (up) { upgrade(career, up); commit(); }
   else if (b.dataset.step && e.detail === 0) step(b.dataset.step, Number(b.dataset.by)); // Tastatur
+  else if (set === 'wax' || set === 'ski') {
+    if (!Object.hasOwn(set === 'wax' ? WAX : SKI_TYPES, value)) return;
+    career.service = { ...career.service, [set]: value };
+    commit();
+  }
   else if (set === 'c-length') { career.length = value; commit(); }
   else if (set === 'c-difficulty') { career.difficulty = value; commit(); }
   else if (set === 'sound') { setSound(value === '1'); render(); }

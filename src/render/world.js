@@ -25,6 +25,7 @@ export class World {
     this.#sky();
     this.#scatter();
     this.#bridge();
+    this.#timingGates();
     this.stadium = new Stadium(this.root, race, theme, this.ground);
   }
 
@@ -153,7 +154,8 @@ export class World {
     const zones = [];
     for (let j = 0; j < track.n; j++) {
       const s = j * step, g = track.grade[j], curve = track.curve[j];
-      const zone = quiet(s) ? 'stadium' : g > 0.055 ? 'climb' : rnd(Math.floor(j / zoneLen) * 17 + 5) < 0.62 ? 'forest' : 'meadow';
+      const timing = Math.abs(s - track.length / 3) < 3 || Math.abs(s - track.length * 2 / 3) < 3;
+      const zone = quiet(s) || timing ? 'stadium' : g > 0.055 ? 'climb' : rnd(Math.floor(j / zoneLen) * 17 + 5) < 0.62 ? 'forest' : 'meadow';
       zones.push(zone);
       const fan = (d, n) => { for (let k = 0; k < n; k++) add('fan', s + rnd(j + k * 9) * step, d + (rnd(j * 31 + k * 7 + d) - 0.5) * 1.6, 0.92 + rnd(j + k * 3) * 0.16, (d > 0 ? 1.57 : -1.57) + (rnd(j * 5 + k) - 0.5), JACKETS[Math.floor(rnd(j * 3 + k * 11 + d) * JACKETS.length)]); };
       if (zone !== 'stadium') for (const sd of [-1, 1]) {
@@ -246,6 +248,35 @@ export class World {
     }
   }
 
+  /** Die Zeitnahme steht an den tatsächlichen Messpunkten der Rennlogik. */
+  #timingGates() {
+    this.race.checkpoints.slice(0, 2).forEach(({ dist }, i) => {
+      const group = new THREE.Group(), parts = [];
+      const width = this.hw + 0.96, ink = '#0a1e39', accent = '#41f3d9';
+      for (const x of [-width, width]) {
+        parts.push(part(box(0.66, 5.5, 0.63), ink, [x, 1.95, 0]));
+        parts.push(part(box(0.85, 1.8, 0.86), '#175699', [x, 0.46, 0]));
+        for (let k = 0; k < 3; k++) parts.push(part(box(0.68, 0.13, 0.66), accent, [x, 1.56 + k * 0.26, 0]));
+        parts.push(part(box(0.18, 2.45, 0.08), '#eafcff', [x, 3.47, 0.32]));
+      }
+      parts.push(part(box(width * 2 + 0.72, 1, 0.68), ink, [0, 4.65, 0]));
+      parts.push(part(box(width * 2 + 0.8, 0.085, 0.7), accent, [0, 4.12, 0]));
+      for (const side of [-1, 1]) for (let k = 0; k < 3; k++) {
+        parts.push(part(box(0.17, 0.62, 0.06), accent, [side * (2.9 + k * 0.34), 4.65, 0.35], [0, 0, side * 0.38]));
+      }
+      const gate = new THREE.Mesh(merge(parts), paint());
+      gate.castShadow = true;
+      const map = textTexture(`ZWISCHENZEIT 0${i + 1}`, 6, ink, '#ffffff');
+      const sign = new THREE.Mesh(new THREE.PlaneGeometry(5.2, 0.88), new THREE.MeshBasicMaterial({ map }));
+      sign.position.set(0, 4.65, 0.35);
+      group.add(gate, sign);
+      const p = this.path.at(dist);
+      group.position.set(p.x, p.y, p.z);
+      group.rotation.y = -p.h;
+      this.root.add(group);
+    });
+  }
+
   /** Fußgängerbrücke etwa in der Mitte der Runde. */
   #bridge() {
     const { hw, track, path } = this, b = new THREE.Group(), B = [], w = hw + 2;
@@ -254,7 +285,7 @@ export class World {
     for (const z of [-1.4, 1.4]) { B.push(part(box(w * 2 + 3, 0.12, 0.12), '#a9764a', [0, 5.8, z])); for (let x = -w; x <= w; x += 1.6) B.push(part(box(0.12, 1.2, 0.12), '#a9764a', [x, 5.3, z])); }
     for (let i = 0; i < 9; i++) B.push(part(tube(0.17, 0.2, 0.7, 6), JACKETS[i], [-w + 1 + i * ((w * 2 - 2) / 8), 5.4, 0.5]), part(ball(0.13), '#eec09b', [-w + 1 + i * ((w * 2 - 2) / 8), 5.9, 0.5]));
     const mesh = new THREE.Mesh(merge(B), paint()); mesh.castShadow = true; b.add(mesh);
-    const sign = new THREE.Mesh(new THREE.PlaneGeometry(6, 1), new THREE.MeshLambertMaterial({ map: textTexture('BIATHLON WELTCUP', 6, '#0a47c2', '#ffffff') })); sign.position.set(0, 4.65, 1.56); b.add(sign);
+    const sign = new THREE.Mesh(new THREE.PlaneGeometry(6, 1), new THREE.MeshLambertMaterial({ map: textTexture(this.race.competition ?? 'BIATHLON WELTCUP', 6, '#0a47c2', '#ffffff') })); sign.position.set(0, 4.65, 1.56); b.add(sign);
     const half = Math.round(track.n * 0.5); let best = half, cost = 9;
     for (let j = half - Math.round(track.n * 0.1); j < half + track.n * 0.1; j++) { const q = Math.abs(track.curve[j]) * 30 + Math.abs(track.grade[j]) * 4 + Math.abs(j - half) * 0.002; if (q < cost) { cost = q; best = j; } }
     const p = path.at(best * track.step, 0, {});
@@ -282,7 +313,7 @@ export class World {
     if (this.clouds) this.clouds.rotation.y = this.time * 0.002;
     this.aurora?.forEach((m, i) => { m.material.uniforms.t.value = this.time * 0.35 + i * 3; });
     if (this.flakes) {
-      const count = Math.floor(1100 * THREE.MathUtils.smoothstep(cover, 0.34, 1));
+      const count = this.race.weather?.snow === false ? 0 : Math.floor(1100 * THREE.MathUtils.smoothstep(cover, 0.34, 1));
       this.flakes.geometry.setDrawRange(0, count);
       if (!count) return;
       const a = this.flakes.geometry.attributes.position;

@@ -90,6 +90,11 @@ test('Jede Runde schließt sich, und nichts führt durch das Stadion', async () 
     for (let j = 0; j < t.n; j++) { h += t.curve[j] * t.step; x += Math.sin(h) * t.step; z += Math.cos(h) * t.step; }
     assert.ok(Math.hypot(x, z) < 0.05 && Math.abs(h - 2 * Math.PI) < 1e-3, `${name}: offen`);
     assert.ok(s.exit < s.ahead - 1 && s.fork < s.back, `${name}: Gerade zu kurz`);
+    // Strafrunde und Gasse sind eben. Wo die Loipen sich überlappen,
+    // darf die Hauptstrecke weder den Läufer verdecken noch unter ihm wegsacken.
+    for (let q = -s.fork; q <= s.exit + 5; q += 0.5) {
+      assert.ok(Math.abs(t.heightAt(q)) < 0.001, `${name}: Höhenversatz bei ${q} m`);
+    }
     for (let q = s.ahead + 14; q < t.length - s.back - 14; q += 2) { // Tribüne rechts, Schießstand links
       const p = t.pos(q);
       assert.ok(!(p.x > s.targets - 4 && p.x < 20 && p.z > -s.back && p.z < s.ahead - 6), `${name}: Strecke im Stadion bei ${q | 0}`);

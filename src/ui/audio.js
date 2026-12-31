@@ -23,6 +23,7 @@ export class RaceAudio {
       this.glide = this.noise(2150);
       this.air = this.noise(880);
       this.crowd = this.noise(490);
+      this.wind = this.noise(295);
       this.breath = this.stride = 0;
       this.nextClap = 0;
     }
@@ -64,9 +65,12 @@ export class RaceAudio {
     const step = sk.tuck ? 0 : (1 + Math.cos(this.stride)) / 2;
     this.glide.setTargetAtTime(Math.min(1, sk.v / 11) * (0.042 + step * 0.044 + (sk.braking ? 0.14 : 0)), t, 0.06);
     this.air.setTargetAtTime(held ? 0 : exertion * 0.13 * Math.max(0, Math.sin(this.breath)), t, 0.08);
+    const gust = 0.65 + 0.35 * Math.sin(race.time * 0.41);
+    this.wind.setTargetAtTime(held ? 0 : gust * Math.abs(race.wind) * 0.125, t, 0.25);
     const distance = Math.abs(sk.dist - Math.round(sk.dist / race.track.length) * race.track.length);
     const cheering = sk.state === 'done' ? 1 : sk.state === 'range' ? 0.06 : Math.max(0, 1 - distance / 95);
-    this.crowd.setTargetAtTime(0.009 + cheering * (0.16 + 0.03 * Math.sin(t * 3)), t, 0.25);
+    const finale = sk.lap >= race.def.laps - 1 && sk.track === race.track && race.total - sk.dist < 100;
+    this.crowd.setTargetAtTime(0.009 + cheering * (finale ? 1.65 : 1) * (0.16 + 0.03 * Math.sin(t * 3)), t, 0.25);
     if (cheering > 0.18 && t > this.nextClap) {
       this.noise(1200 + Math.random() * 1600, 0.09, cheering * 0.19);
       this.nextClap = t + 0.04 + Math.random() * 0.12;

@@ -157,7 +157,7 @@ export class RaceView {
         this.root.classList.add('telecast');
         panel.hidden = false;
         panel.dataset.stage = me.state;
-        panel.children[0].textContent = `${this.race.ibu ? 'IBU-Cup · ' : ''}${this.race.venue.name} · ${this.race.def.name}`;
+        panel.children[0].textContent = `${this.race.competition ?? 'Biathlon'} · ${this.race.venue.name} · ${this.race.def.name}`;
         panel.children[1].textContent = `${me.bib} · ${fullName(me.athlete)}`;
       }
       const remaining = Math.max(this.hold, me.startTime - this.race.time);
@@ -197,12 +197,14 @@ export class RaceView {
     for (const e of race.drainEvents()) {
       if (this.range && e.type === 'shot' && !e.hit && e.sk !== me && this.#rival(e.sk, me)) this.#ticker(`${fullName(e.sk.athlete)} schießt daneben`);
       if (this.range && e.type === 'range-out' && e.sk !== me && this.#rival(e.sk, me)) this.#ticker(`${fullName(e.sk.athlete)} geht mit ${e.misses === 0 ? 'null Fehlern' : e.misses === 1 ? '1 Fehler' : `${e.misses} Fehlern`} raus`);
+      if (e.type === 'counter' && e.sk.athlete.id === this.rivalId && !this.range) this.#toast(`${e.sk.athlete.last} greift an!`);
       if (e.sk !== me) continue;
       this.audio.event(e.type, e.hit ?? e.misses === 0);
-      if (e.type === 'start') this.#toast('Los geht’s!');
+      if (e.type === 'start') this.#toast(race.weather ? `${race.weather.sky} · ${race.weather.actual} °C` : 'Los geht’s!');
+      if (e.type === 'split' && e.split.cp.label.startsWith('Nach') && me.lap === race.def.laps - 1) this.#toast('Schlussrunde!', 'good');
       if (e.type === 'fall') this.#toast('Aus der Kurve geflogen!', 'bad');
       if (e.type === 'split') { this.board = { cp: e.split.cp, until: race.time + (e.split.cp.label.startsWith('Nach') ? 8 : 5) }; this.boardAt = 0; }
-      if (e.type === 'split' && !race.massed) this.#toast(`${e.split.rank}. Zwischenzeit ${e.split.rank === 1 ? formatTime(e.split.net) : formatGap(e.split.gap)}`, e.split.rank <= 10 ? 'good' : '');
+      if (e.type === 'split' && !race.massed && !(e.split.cp.label.startsWith('Nach') && me.lap === race.def.laps - 1)) this.#toast(`${e.split.rank}. Zwischenzeit ${e.split.rank === 1 ? formatTime(e.split.net) : formatGap(e.split.gap)}`, e.split.rank <= 10 ? 'good' : '');
       if (e.type === 'range-approach') this.#toast(`Schießstand: Bahn ${race.stand.lanes - me.lane}, ${me.series.position === 'prone' ? 'liegend' : 'stehend'}`);
       if (e.type === 'range-in') this.#openRange(me);
       if (e.type === 'range-out') {
@@ -252,7 +254,7 @@ export class RaceView {
       set(h.gap, formatTime(Math.max(0, race.time - me.startTime + me.timePenalty) * (me.state === 'done' ? 0 : 1) + (me.net ?? 0) * (me.state === 'done' ? 1 : 0)));
     }
     set(h.speed, `${Math.round(me.state === 'ski' || me.state === 'range' ? me.v * 3.6 : 0)}`);
-    set(h.lap, me.track.kind === 'penalty' ? (me.penaltyLeft > me.track.length * 1.01 ? `Strafrunde ${Math.floor(me.dist / me.track.length) + 1} von ${Math.round(me.penaltyLeft / me.track.length)}` : 'Strafrunde') : me.state === 'range' ? 'Schießstand' : `Runde ${Math.min(me.lap + 1, race.def.laps)}/${race.def.laps}`);
+    set(h.lap, me.track.kind === 'penalty' ? (me.penaltyLeft > me.track.length * 1.01 ? `Strafrunde ${Math.floor(me.dist / me.track.length) + 1} von ${Math.round(me.penaltyLeft / me.track.length)}` : 'Strafrunde') : me.state === 'range' ? ({ out: 'Ausfahrt', loop: 'Zur Strafrunde' }[me.via.phase] ?? 'Schießstand') : `Runde ${Math.min(me.lap + 1, race.def.laps)}/${race.def.laps}`);
     const onCourse = me.track === race.track && me.state === 'ski';
     const start = me.lap ? race.stand.exit : me.slot.dist;
     const lap = me.dist - me.lap * race.track.length;
@@ -281,7 +283,7 @@ export class RaceView {
     const danger = me.state === 'ski' && me.track === race.track && (me.v > limit || me.risk > 0);
     h.corner.hidden = !danger;
     if (danger) { set(h.corner, me.risk > 0 ? 'Du rutschst nach außen!' : 'Kurve: Tempo raus'); h.corner.classList.toggle('hot', me.risk > 0); }
-    const toRange = me.lap < race.def.laps - 1 && me.state === 'ski' && me.track === race.track ? (me.lap + 1) * race.track.length - me.dist : 1e9;
+    const toRange = me.lap < race.def.laps - 1 && me.state === 'ski' && me.track === race.track ? (me.lap + 1) * race.track.length - race.stand.fork - me.dist : 1e9;
     h.near.hidden = toRange > 130;
     if (!h.near.hidden) set(h.near, `Schießstand in ${Math.ceil(toRange / 10) * 10} m`);
     const lead = me.leadGap;
@@ -317,6 +319,11 @@ export class RaceView {
     el.replaceChildren();
     const row = (cls, ...cells) => { const r = document.createElement('div'); r.className = cls; for (const c of cells) { const s = document.createElement('span'); if (c?.color) { s.style.background = c.color; s.className = 'nat'; } else s.textContent = c; r.append(s); } el.append(r); };
     row('cap', board.finish ? 'Ziel' : shot ? `Nach dem ${n + 1}. Schießen` : board.cp.label, counts ? 'Fehler' : '');
+    const rival = this.rivalId && all.find((t) => t.sk.athlete.id === this.rivalId);
+    if (rival) {
+      const diff = all[mine].net - rival.net;
+      row('versus', `Duell · ${rival.sk.athlete.last}`, Math.abs(diff) < 0.05 ? 'zeitgleich' : `${Math.abs(diff).toFixed(1).replace('.', ',')} s ${diff < 0 ? 'vor' : 'zurück'}`);
+    }
     let prev = -1;
     for (const i of pick) {
       const { sk, net } = all[i];
