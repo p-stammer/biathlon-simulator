@@ -69,6 +69,8 @@ export function headline(c, text) {
   c.story.headlines.length = Math.min(10, c.story.headlines.length);
 }
 
+export const stanceName = (position) => position === 'prone' ? 'Liegend' : 'Stehend';
+
 export function report(c, summary, me) {
   const s = c.story, p = player(c), m = p.mind;
   const place = VENUES[summary.venue].name;
@@ -80,6 +82,13 @@ export function report(c, summary, me) {
   const shots = me.shoots.length * 5;
   s.clean += me.shoots.filter((n) => !n).length;
   s.last = { place, rank: me.rank, ibu: !!summary.ibu, hits: shots - me.misses, shots };
+  const positions = FORMATS[summary.format].shoots;
+  const worst = Math.max(...me.shoots);
+  // Nach einem vereinbarten Ziel nicht gleich die nächste Zusage verlangen.
+  if (worst >= 2 && !s.rangeGoal) {
+    s.last.weak = positions[me.shoots.indexOf(worst)];
+    s.last.weakHits = 5 - worst;
+  }
   const opponent = s.challenge && !summary.ibu && summary.rows.find((row) => row.id === s.challenge);
   if (opponent) {
     const won = me.rank < opponent.rank;
@@ -110,6 +119,16 @@ export function report(c, summary, me) {
   m.experience = bounded(m.experience + 1);
   m.trust = bounded(m.trust + (top ? 7 : summary.ibu ? 2 : me.rank <= 40 ? 3 : -4));
   m.confidence = bounded(m.confidence + (me.misses === 0 ? 9 : me.misses / shots > 0.3 ? -6 : top ? 4 : 0));
+  if (s.rangeGoal) {
+    const position = s.rangeGoal;
+    const hits = 5 - me.shoots[positions.indexOf(position)];
+    const won = hits >= 4;
+    const before = m.confidence;
+    m.confidence = bounded(before + (won ? 6 : -2));
+    summary.rangeGoal = { position, hits, won, change: m.confidence - before };
+    headline(c, `${p.last} ${won ? 'erreicht' : 'verpasst'} das Schießziel in ${place} mit ${hits} von 5 Treffern im ersten ${stanceName(position)}anschlag.`);
+    delete s.rangeGoal;
+  }
   m.motivation = bounded(m.motivation + (top ? 5 : -1));
   const tag = summary.ibu ? 'IBU-Cup' : summary.champs ? 'WM' : 'Weltcup';
   if (!before || me.rank < before) headline(c, `${p.last} läuft in ${place} auf Platz ${me.rank} – ${before ? 'neue Saisonbestleistung' : 'erster Einzelstart'} (${tag}).`);
@@ -121,6 +140,7 @@ export function report(c, summary, me) {
 const options = {
   challenge: ['Revanche annehmen', 'Vertrauen bei Sieg +8, sonst −3'],
   promise: ['Höchstens einen Fehler versprechen', 'Vertrauen bei Erfolg +10, sonst −5'],
+  precision: ['Mindestens vier Treffer zusagen', 'Selbstvertrauen bei Erfolg +6, sonst −2'],
   range: ['Extra Schießtraining', '+1 Schießpunkt · +9 Müdigkeit'],
   rest: ['Freier Tag', '−12 Müdigkeit · −3 Fitness'],
   media: ['Interview geben', '+8 Motivation · +4 Müdigkeit'],
@@ -144,6 +164,10 @@ export function coachMessage(c) {
   } else if (rival && streak <= -2 && !s.challenge && !last?.ibu) {
     text = `${rival.last} hat dich ${-streak} Mal in Folge geschlagen. Traust du dir die Revanche beim nächsten gemeinsamen Einzelstart dieser Saison zu?`;
     keys = ['challenge', 'calm'];
+  } else if (last?.weak && !s.rangeGoal) {
+    const stance = stanceName(last.weak);
+    text = `In ${last.place} hast du in einer ${stance}serie ${last.weakHits} von 5 getroffen. Schaffst du beim nächsten Start vier Treffer in der ersten ${stance}serie? Staffeln zählen hier nicht.`;
+    keys = ['precision', 'range'];
   } else if (last && last.hits / last.shots < 0.75) {
     text = `In ${last.place} hast du ${last.hits} von ${last.shots} Scheiben getroffen. Woran arbeiten wir vor dem nächsten Start?`;
     keys = ['range', 'promise'];
@@ -170,6 +194,7 @@ export function answerCoach(c, key) {
   if (!coachMessage(c)?.choices.some((o) => o.key === key)) return false;
   const p = player(c), m = p.mind;
   if (key === 'challenge') c.story.challenge = c.rivalId;
+  if (key === 'precision') c.story.rangeGoal = c.story.last.weak;
   if (key === 'promise') c.story.promise = true;
   if (key === 'range') { c.pools.shooting++; p.fatigue = clamp(p.fatigue + 9, 0, 100); }
   if (key === 'rest') { p.fatigue = clamp(p.fatigue - 12, 0, 100); m.fitness = bounded(m.fitness - 3); }

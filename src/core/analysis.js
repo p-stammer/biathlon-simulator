@@ -1,3 +1,4 @@
+import { shootingStats } from './shooting.js';
 import { FORMATS, raceTimes } from './race.js';
 import { headline } from './story.js';
 import { VENUES } from '../data/venues.js';
@@ -12,7 +13,7 @@ export function raceAnalysis(c, race, summary, results) {
     if (race.format === 'pursuit') times.start = runner.startTime;
     summary.rows[i].times = times;
   });
-  const shots = me.shoots.map(({ hits, matTime, position, pulse, spares }) => ({ hits, matTime, position, pulse, spares }));
+  const shots = me.shoots.map(({ hits, matTime, position, pulse, spares, impacts }) => ({ hits, matTime, position, pulse, spares, ...(impacts && { impacts }) }));
   const net = me.finish - me.startTime + me.timePenalty;
   const splits = [];
   if (!race.teams) {
@@ -30,6 +31,7 @@ export function raceAnalysis(c, race, summary, results) {
   summary.analysis = analysis;
   (c.story.results ??= []).push({
     venue: summary.venue, format: race.format, ibu: !!summary.ibu, rank: summary.playerRank, points: summary.points,
+    shooting: shootingStats(shots),
   });
   // Startabstände der Verfolgung und wechselnde Staffelpositionen sind nicht vergleichbar.
   if (!race.teams && race.format !== 'pursuit') {

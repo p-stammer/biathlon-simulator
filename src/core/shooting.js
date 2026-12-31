@@ -74,3 +74,33 @@ export function sway(q, t, h, b, breath, beat) {
 
 /** Windversatz in Scheibenradien; muss beim Zielen ausgeglichen werden. */
 export const windShift = (wind, position) => wind * (position === 'prone' ? 0.22 : 0.4);
+
+// Für Rennen und freien Schießstand. Nachlader dürfen nur offene Scheiben schließen.
+export function markShot(series, target, hit) {
+  if (hit && target >= 0) series.hits[target] = true;
+  series.shots.push(!!hit);
+  return series.hits.every(Boolean) || series.shots.length >= 5 + series.spares;
+}
+
+export function shootingStats(series) {
+  const stats = { prone: { hits: 0, shots: 0 }, standing: { hits: 0, shots: 0 } };
+  for (const s of series) {
+    stats[s.position].hits += s.hits.filter(Boolean).length;
+    stats[s.position].shots += 5 + (s.spares ?? 0);
+  }
+  return stats;
+}
+
+export function seasonShooting(results = []) {
+  const totals = shootingStats([]);
+  let races = 0;
+  for (const r of results) {
+    if (!r.shooting) continue;
+    races++;
+    for (const pos of ['prone', 'standing']) {
+      totals[pos].hits += r.shooting[pos].hits;
+      totals[pos].shots += r.shooting[pos].shots;
+    }
+  }
+  return { ...totals, races };
+}

@@ -77,29 +77,28 @@ function pushNews(career, text, tone = 'info') {
 
 // ---------- Training ----------
 
-export function trainingPreview(career, plan) {
+export function trainingPreview(career, plan, focus = 'balanced') {
   const p = getPlayer(career);
   const t = PLANS[plan][career.phase === 'offseason' ? 'month' : 'week'];
   const tired = p.fatigue > 65 ? 0.5 : 1;
   const rec = 0.75 + 0.005 * p.skills.recovery;
-  return {
-    points: t.points * PACE * devFactor(p.age, overall(p.skills)) * tired * (1 + (p.mind.motivation - 70) * 0.003),
-    fatigue: t.fatigue < 0 ? t.fatigue * rec : t.fatigue / rec,
-    halved: tired < 1,
-  };
+  const points = t.points * PACE * devFactor(p.age, overall(p.skills)) * tired * (1 + (p.mind.motivation - 70) * 0.003);
+  const gains = {};
+  for (const pool in POOLS) {
+    gains[pool] = points * (focus === 'balanced' ? SHARE.balanced : pool === focus ? SHARE.focus : SHARE.side);
+  }
+  const after = clamp(p.fatigue + (t.fatigue < 0 ? t.fatigue * rec : t.fatigue / rec), 0, 100);
+  return { points, gains, after, fatigue: after - p.fatigue, halved: tired < 1 };
 }
 
 /** Eine Trainingseinheit (Monat in der Vorbereitung, Woche in der Saison), danach geht es weiter. */
 export function train(career, plan, focus) {
   const p = getPlayer(career);
-  const t = trainingPreview(career, plan);
-  const gains = {};
-  for (const pool in POOLS) {
-    gains[pool] = t.points * (focus === 'balanced' ? SHARE.balanced : pool === focus ? SHARE.focus : SHARE.side);
-    career.pools[pool] += gains[pool];
-  }
+  const t = trainingPreview(career, plan, focus);
+  const { gains } = t;
+  for (const pool in POOLS) career.pools[pool] += gains[pool];
   pushNews(career, `Training: ${Object.keys(POOLS).map((k) => `${POOLS[k]} +${gains[k].toFixed(1).replace('.', ',')}`).join(', ')}.`);
-  p.fatigue = clamp(p.fatigue + t.fatigue, 0, 100);
+  p.fatigue = t.after;
   trainMind(p, plan);
   for (const a of career.athletes) if (!a.isPlayer) a.fatigue = clamp(a.fatigue - 24, 4, 100);
   if (career.phase === 'offseason') {
@@ -268,6 +267,7 @@ export function buildRace(career, manual, relayLeg = 3) {
     playerId: manual ? 'player' : null,
   });
   race.ibu = ibuPending(career);
+  if (!race.teams) race.rangeGoal = career.story.rangeGoal;
   race.competition = race.ibu ? 'IBU-CUP' : currentEvent(career).champs ? 'BIATHLON WM' : 'BIATHLON WELTCUP';
   race.season = seasonLabel(career);
   race.weather = weather;

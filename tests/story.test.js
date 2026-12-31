@@ -129,3 +129,45 @@ test('Auch alte Karrieren ab der zweiten Saison lassen sich fortsetzen', () => {
   prepare(migrated);
   assert.ok(coachMessage(migrated));
 });
+
+test('Nach schwacher Serie kann ein Schießziel für den nächsten Einzelstart vereinbart werden', () => {
+  const c = prepare(make(72)), me = { rank: 45, name: 'Spieler', shoots: [0, 3], misses: 3 };
+  const summary = { venue: 'oslo', format: 'sprint', rows: [me] };
+  report(c, summary, me);
+  assert.match(coachMessage(c).text, /Stehendserie 2 von 5/);
+  assert.ok(answerCoach(c, 'precision'));
+  assert.ok(!answerCoach(c, 'precision'));
+  const loaded = check(JSON.parse(JSON.stringify(c)));
+  assert.equal(loaded.story.rangeGoal, 'standing');
+  train(loaded, 'light', 'balanced');
+  assert.equal(buildRace(loaded, true).rangeGoal, 'standing');
+  report(loaded, { ...summary, format: 'relay' }, me);
+  report(loaded, summary, null);
+  assert.equal(loaded.story.rangeGoal, 'standing');
+  for (const [misses, change] of [[1, 6], [2, -2]]) {
+    const next = structuredClone(loaded);
+    const row = { ...me, shoots: [2, 0, misses, 0], misses: 2 + misses };
+    const race = { ...summary, format: 'pursuit', rows: [row] };
+    report(next, race, row);
+    assert.deepEqual(race.rangeGoal, { position: 'standing', hits: 5 - misses, change, won: misses === 1 });
+    assert.equal(next.story.rangeGoal, undefined);
+    const again = { ...summary };
+    report(next, again, me);
+    assert.equal(again.rangeGoal, undefined);
+  }
+});
+
+test('Vorschau begrenzt die Müdigkeit und entspricht dem gewählten Trainingsschwerpunkt', () => {
+  for (const [fatigue, plan, focus, after] of [[5, 'rest', 'fitness', 0], [99, 'hard', 'shooting', 100]]) {
+    const c = make(64), p = getPlayer(c);
+    p.fatigue = fatigue;
+    const before = structuredClone(c);
+    const preview = trainingPreview(c, plan, focus);
+    assert.deepEqual(c, before);
+    assert.equal(preview.after, after);
+    assert.equal(preview.fatigue, after - fatigue);
+    train(c, plan, focus);
+    assert.equal(p.fatigue, after);
+    assert.deepEqual(c.pools, preview.gains);
+  }
+});

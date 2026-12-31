@@ -1,3 +1,4 @@
+import { practice } from './ui/practice.js';
 import { SKI_TYPES, WAX } from './core/service.js';
 import { answerCoach } from './core/story.js';
 import { setSound } from './ui/audio.js';
@@ -26,7 +27,7 @@ measure(); addEventListener('resize', measure); addEventListener('pageshow', mea
 let career = loadCareer(), closeCeremony;
 let result = null, view = null, busy = false, preview = null;
 let screen = 'menu', stage = 0, edit = null;
-const ui = { home: 'today', tab: 'home', plan: 'light', focus: 'balanced', table: 'total', leg: 3, assist: localStorage.getItem('biathlon-lenkhilfe') !== '0' };
+const ui = { home: 'today', athletePage: 'skills', tab: 'home', plan: 'light', focus: 'balanced', table: 'total', leg: 3, assist: localStorage.getItem('biathlon-lenkhilfe') !== '0' };
 const draft = { first: '', last: '', gender: 'm', nation: 'GER', klass: 'pro', height: 181, weight: 75, skills: draftFor('pro'), length: 'medium', difficulty: 'normal', looks: { style: 'kurz', hair: 'braun', beard: 'ohne', headwear: 'stirnband', lens: 'orange', skin: 'rosig', skis: 'rot' } };
 
 function render(keepScroll = true) {
@@ -36,7 +37,7 @@ function render(keepScroll = true) {
   app.className = '';
   app.innerHTML = screen === 'menu' || screen === 'help' ? menuScreen(career, screen) : edit ? createScreen(edit, 1, true) : screen === 'create' ? createScreen(draft, stage)
     : result ? resultScreen(career, result)
-    : ui.tab === 'athlete' ? athleteScreen(career) : ui.tab === 'table' ? tableScreen(career, ui.table) : ui.tab === 'more' ? moreScreen(career, ui.assist) : homeScreen(career, ui);
+    : ui.tab === 'athlete' ? athleteScreen(career, ui.athletePage) : ui.tab === 'table' ? tableScreen(career, ui.table) : ui.tab === 'more' ? moreScreen(career, ui.assist) : homeScreen(career, ui);
   if (edit || (screen === 'create' && stage === 1)) {
     preview ??= new AvatarPreview();
     preview.mount(app.querySelector('[data-preview]'), edit ?? draft);
@@ -93,6 +94,9 @@ function simulate(quiet = false) {
 const actions = {
   menu() { go('menu'); },
   help() { go('help'); },
+  practice(button) {
+    practice(app, career && getPlayer(career), button.dataset.position ?? 'prone', () => render(false));
+  },
   resume() { ui.tab = 'home'; ui.home = 'today'; go('career'); },
   create() { stage = 0; go('create'); },
   'edit-look'() {
@@ -164,6 +168,7 @@ app.addEventListener('click', (e) => {
   else if (set === 'sound') { setSound(value === '1'); render(); }
   else if (set === 'assist') { ui.assist = value === '1'; localStorage.setItem('biathlon-lenkhilfe', value); render(); }
   else if (b.dataset.look) { (edit ?? draft).looks[b.dataset.look] = value; render(); }
+  else if (set === 'athletePage') { ui.athletePage = value; render(false); }
   else if (set && screen === 'career') { ui[set] = value; render(); }
   else if (set) {
     draft[set] = value;

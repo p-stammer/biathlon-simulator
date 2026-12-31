@@ -2,7 +2,7 @@ import { clamp } from './rng.js';
 import { derive } from './attributes.js';
 import { BOX_LEN, BOX_WIDTH, draftFactor, stepSkier, updateEnergy } from './physics.js';
 import { makeBrain, tacticOf, think } from './ai.js';
-import { hitChance, shotTiming } from './shooting.js';
+import { hitChance, markShot, shotTiming } from './shooting.js';
 import { courseTrack, glidePath, penaltyTrack, standLayout } from './track.js';
 import { VENUES } from '../data/venues.js';
 
@@ -342,11 +342,9 @@ export class Race {
   fire(sk, target, hit) {
     const s = sk.series;
     if (!s || s.leaveAt != null) return;
-    if (hit && target >= 0) s.hits[target] = true;
-    s.shots.push(!!hit);
+    const done = markShot(s, target, hit);
     this.emit('shot', sk, { hit, target });
-    const left = s.hits.filter((h) => !h).length;
-    if (left === 0 || s.shots.length >= 5 + s.spares) s.leaveAt = this.time + s.timing.leave;
+    if (done) s.leaveAt = this.time + s.timing.leave;
   }
 
   #stepRange(sk, dt) {
@@ -368,7 +366,7 @@ export class Race {
     const s = sk.series;
     const misses = s.hits.filter((h) => !h).length;
     const spares = Math.max(0, s.shots.length - 5);
-    sk.shoots.push({ position: s.position, misses, spares, matTime: this.time - sk.via.since, pulse: s.arrivalPulse, hits: s.hits.slice(), time: this.time - s.enteredAt });
+    sk.shoots.push({ position: s.position, misses, spares, impacts: s.impacts, matTime: this.time - sk.via.since, pulse: s.arrivalPulse, hits: s.hits.slice(), time: this.time - s.enteredAt });
     if (sk.team) { sk.team.misses += misses; sk.team.spares += spares; }
     sk.series = null;
     this.emit('range-out', sk, { misses });

@@ -21,19 +21,19 @@ export class RangeGame {
     this.wind = this.series.wind; this.shift = windShift(this.wind, this.series.position) / SIZE; // Der Wind gilt für die ganze Serie
     this.view = 0;
     this.lock = this.q.setup; this.phase = 'setup';
-    this.flash = null; this.pid = null; this.log = [];
+    this.flash = null; this.pid = null; this.paused = false;
     this.target = 0; this.view = 0; this.#aside();
     this.off = [];
     const on = (el, ev, fn) => { el.addEventListener(ev, fn, { passive: false }); this.off.push(() => el.removeEventListener(ev, fn)); };
     on(canvas, 'pointerdown', (e) => {
       e.preventDefault();
-      if (this.pid !== null) return;
+      if (this.paused || this.pid !== null) return;
       this.pid = e.pointerId; this.px = e.clientX; this.py = e.clientY;
       canvas.setPointerCapture?.(e.pointerId);
       if (this.lock <= 0) this.held = 0;
     });
     on(canvas, 'pointermove', (e) => {
-      if (e.pointerId !== this.pid) return;
+      if (this.paused || e.pointerId !== this.pid) return;
       const k = 2.5 / SIZE / (Math.min(canvas.clientWidth, 520) / 2);
       this.ax = clamp(this.ax + (e.clientX - this.px) * k, -3.6, 3.6);
       this.ay = clamp(this.ay + (e.clientY - this.py) * k, -3.6, 3.6);
@@ -69,13 +69,21 @@ export class RangeGame {
     return [this.ax + s[0], this.ay + s[1] - this.kick];
   }
 
+  get timing() {
+    if (this.held < 0) return 'free';
+    if (this.held >= this.q.win) return 'late';
+    return this.held > this.q.settle * 1.2 ? 'calm' : 'early';
+  }
+
   fire() {
-    if (this.lock > 0 || this.series.leaveAt != null) return;
+    if (this.paused || this.lock > 0 || this.series.leaveAt != null) return;
     const [px, py] = this.point();
     const y = py + gauss() * 0.05 * this.q.amp;
     const ix = px + this.shift + gauss() * 0.05 * this.q.amp; // Der Wind trägt den Schuss
     const hit = Math.hypot(ix, y) <= this.q.zone + CALIBER;
     this.flash = { x: ix, y, hit, t: 0, target: this.target };
+    this.trigger.disabled = true;
+    (this.series.impacts ??= []).push({ x: ix, y, hit, target: this.target, timing: this.timing });
     this.race.fire(this.skier, this.target, hit);
     this.recoil = 0;
     this.lock = this.q.load + (this.series.shots.length >= 5 ? 2.5 : 0); // Nachlader von Hand einlegen
@@ -168,6 +176,15 @@ export class RangeGame {
       g.lineWidth = 2 * d; g.beginPath();
       for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { g.moveTo(x + a * u * 1.28, y + b * u * 1.28); g.lineTo(x + a * u * 1.7, y + b * u * 1.7); }
       g.stroke(); disc(x, y, 4 * d, '#ffd60a');
+      // Ein ausgelagertes Visier bleibt auch bei starkem Schwanken auffindbar.
+      const ax = clamp(x, 14 * d, W - 14 * d);
+      const ay = clamp(y, ((this.inset ?? 0) + (s.spares ? 120 : 100)) * d, H - (168 + (this.insetBottom ?? 0)) * d);
+      if (this.phase === 'aim' && (ax !== x || ay !== y)) {
+        const a = Math.atan2(y - ay, x - ax);
+        g.beginPath();
+        for (const delta of [0, 2.45, -2.45]) g.lineTo(ax + 11 * d * Math.cos(a + delta), ay + 11 * d * Math.sin(a + delta));
+        g.closePath(); g.strokeStyle = '#071a32'; g.stroke(); g.fillStyle = '#ffd60a'; g.fill();
+      }
     }
 
     this.#strip(g, cx, d, over);
@@ -197,7 +214,7 @@ export class RangeGame {
   /** Atem und Puls. */
   #status(g, W, H, d, q) {
     const left = 20 * d, by = H - 74 * d - (this.insetBottom ?? 0) * d, bw = W - 170 * d;
-    const calm = this.held > q.settle * 1.2 && this.held < q.win, air = this.held < 0 ? 1 : Math.max(0, 1 - this.held / (q.win + 1.2));
+    const calm = this.timing === 'calm', air = this.held < 0 ? 1 : Math.max(0, 1 - this.held / (q.win + 1.2));
     const label = this.lock > 0 ? (this.phase === 'setup' ? (this.standing ? 'Stehend anlegen' : 'Liegend anlegen') : 'Nachladen') : this.held < 0 ? 'Zielen: Finger auflegen' : calm ? 'Jetzt ruhig' : this.held < q.win ? 'Beruhigt sich' : 'Luft wird knapp';
     g.fillStyle = '#071a32ed'; g.beginPath(); g.roundRect(left - 10 * d, by - 32 * d, bw + 20 * d, 86 * d, 12 * d); g.fill();
     g.textAlign = 'left'; g.font = `600 ${15 * d}px Barlow,sans-serif`; g.fillStyle = '#ffffff'; g.fillText(label, left, by - 10 * d, bw);

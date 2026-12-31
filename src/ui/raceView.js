@@ -83,6 +83,8 @@ export class RaceView {
 
   #pause(on) {
     this.paused = on;
+    if (this.range) this.range.paused = on;
+    if (on) this.keys.clear();
     this.audio.pause(on);
     this.soundButton.textContent = this.audio.enabled ? 'Ton ausschalten' : 'Ton einschalten';
     this.root.querySelector('.pause').hidden = !on;
@@ -225,7 +227,8 @@ export class RaceView {
     const box = this.root.querySelector('.shoot');
     box.hidden = false;
     this.root.classList.add('shooting');
-    this.#ticker(me.series.position === 'prone' ? 'Liegendschießen' : 'Stehendschießen');
+    const goal = this.race.rangeGoal === me.series.position && !me.shoots.some((s) => s.position === me.series.position);
+    this.#ticker((me.series.position === 'prone' ? 'Liegendschießen' : 'Stehendschießen') + (goal ? ' · Ziel 4 von 5' : ''));
     this.range = new RangeGame({ canvas: box.querySelector('canvas'), trigger: box.querySelector('.trigger'), race: this.race, skier: me });
     const css = getComputedStyle(this.root);
     this.range.inset = (document.documentElement.classList.contains('installed') ? 56 : 42) + (parseFloat(css.getPropertyValue('--sat')) || 0);

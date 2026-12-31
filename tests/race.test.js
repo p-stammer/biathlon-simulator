@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { FORMATS, Race } from '../src/core/race.js';
-import { aimProfile, hitChance, steadiness } from '../src/core/shooting.js';
+import { aimProfile, hitChance, markShot, seasonShooting, shootingStats, steadiness } from '../src/core/shooting.js';
 import { NATIONS, buildField } from '../src/data/roster.js';
 import { athlete, rng, skills } from './helpers.js';
 
@@ -120,6 +120,13 @@ test('Visier bewegt sich immer flüssig, auch wenn Puls, Atem und Luftanhalten w
   for (let i = 0; i < 2600; i++) {
     if (i % 90 === 0) on.pointerdown({ pointerId: 1, clientX: 0, clientY: 0, preventDefault() {} });
     if (i % 90 === 70) on.pointerup({ pointerId: 1 });
+    if (i === 360) {
+      game.paused = true;
+      game.fire();
+      assert.equal(series.shots.length, 0);
+      assert.equal(series.impacts, undefined);
+      game.paused = false;
+    }
     if (i % 400 === 399) game.fire();
     skier.pulse = Math.max(130, skier.pulse - 0.02);
     game.update(1 / 60);
@@ -128,6 +135,9 @@ test('Visier bewegt sich immer flüssig, auch wenn Puls, Atem und Luftanhalten w
     before = now;
   }
   assert.equal(series.shots.length, 5);
+  assert.equal(series.impacts.length, 5);
+  assert.deepEqual(series.impacts.map((s) => s.hit), series.shots);
+  assert.deepEqual(series.impacts.map((s) => s.target), [0, 1, 2, 3, 4]);
   assert.equal(game.wind, 0.4);
   assert.ok(jump < 0.06 * game.q.amp, `Sprung ${jump} bei Schwankung ${game.q.amp}`); // Änderung je Bild im Verhältnis zur Schwankung
 });
@@ -165,4 +175,16 @@ test('Bis zur blauen Linie bremst der Streckenrand nicht', () => {
   const speed = (d) => { me.state = 'ski'; me.dist = 40; me.v = 7; me.vd = 0; me.d = d; for (let i = 0; i < 20; i++) { me.d = d; me.ctl = { ratio: 1, brake: 0, tuck: false, steer: 0 }; me.ctlAt = r.time + 1; r.step(0.05); } return me.v; };
   assert.ok(Math.abs(speed(0) - speed(-(r.track.halfWidth - 0.1))) < 0.05);
   assert.ok(speed(-(r.track.halfWidth + 0.45)) < speed(0) - 0.5);
+});
+
+test('Saisonquote zählt Nachlader und gewichtet jeden Schuss gleich, auch bei älteren Spielständen', () => {
+  const s = { position: 'standing', spares: 3, hits: Array(5).fill(false), shots: [] };
+  for (let i = 0; i < 5; i++) assert.equal(markShot(s, i, i > 0), false);
+  assert.equal(markShot(s, 0, true), true);
+  const a = shootingStats([{ ...s, spares: 1 }]);
+  const b = shootingStats([{ position: 'standing', hits: [true, false, false, false, false] }]);
+  assert.deepEqual(seasonShooting([{}, { shooting: a }, { shooting: b }]), {
+    races: 2, standing: { hits: 6, shots: 11 }, prone: { hits: 0, shots: 0 },
+  });
+  assert.equal(seasonShooting().races, 0);
 });
