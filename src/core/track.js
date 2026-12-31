@@ -10,9 +10,10 @@ const STEP = 2; // Meter zwischen zwei Stützpunkten
  * Physik (Steigung, Krümmung) und Geometrie (x, y, z) liegen in gleich weit entfernten Stützpunkten.
  */
 export class Track {
-  constructor({ name, segments, scale = 1, halfWidth = 3.4, kind = 'main', flat = 0, flatAfter = flat, soft = 5, plunge = 1.2 }) {
+  constructor({ name, segments, scale = 1, halfWidth = 3.4, kind = 'main', flat = 0, flatAfter = flat, profile = null, soft = 5, plunge = 1.2 }) {
     this.name = name;
     this.plunge = plunge;
+    this.shortProfile = !!profile;
     this.kind = kind;
     this.halfWidth = halfWidth;
     const segs = segments.map(([len, grade, turn = 0]) => ({ len: len * scale, grade: grade / 100, turn: (turn * Math.PI) / 180 }));
@@ -29,6 +30,20 @@ export class Track {
       grade[j] = segs[i].grade;
       curve[j] = segs[i].turn / segs[i].len;
     }
+    if (profile) {
+      // Erst nach dem Schließen des Grundrisses auf die tatsächliche Länge legen.
+      // Der Abstand zum Stadion hält die gesamte Glättung außerhalb der Ausfahrt.
+      grade.fill(0);
+      const start = Math.ceil(flatAfter / this.step) + soft;
+      const end = Math.floor((this.length - flat) / this.step) - soft;
+      let from = start, height = 0;
+      for (const [percent, next] of [...profile, [100, 0]]) {
+        const to = start + Math.round((end - start) * percent / 100);
+        grade.fill((next - height) / ((to - from) * this.step), from, to);
+        from = to;
+        height = next;
+      }
+    }
     grade = smooth(grade, soft);
     curve = smooth(curve, 3);
     // Runde muss auf gleicher Höhe enden; die gesamte Ein- und Ausfahrt bleibt eben
@@ -40,6 +55,7 @@ export class Track {
     this.curve = curve;
     if (flat) this.#closeExactly((j) => j * this.step < segs[0].len + 6 || j * this.step > this.length - segs.at(-1).len - 6);
     this.#layout();
+    this.terrain = terrainStats(this);
   }
 
   /** Restfehler der geglätteten Runde als hauchdünne Zusatzkrümmung außerhalb des Stadions verteilen. */
@@ -133,6 +149,26 @@ function smooth(arr, radius) {
   return out;
 }
 
+/** Positive Höhenmeter der gesamten Runde und zusammenhängende Anstiege.
+ * Sehr kleine Wellen zählen zur Höhenbilanz, bekommen aber keine eigene Zeitnahme. */
+function terrainStats(t) {
+  const climbs = [];
+  let gain = 0, steepest = 0;
+  for (let i = 0; i < t.n;) {
+    if (t.grade[i] < 0.0001) { i++; continue; }
+    const start = i * t.step;
+    let rise = 0, max = 0;
+    while (i < t.n && t.grade[i] >= 0.0001) {
+      rise += t.grade[i] * t.step;
+      max = Math.max(max, t.grade[i++]);
+    }
+    gain += rise;
+    steepest = Math.max(steepest, max);
+    if (rise >= 1 && max > 0.045) climbs.push({ start, end: i * t.step, rise, max });
+  }
+  return { gain, steepest, climbs };
+}
+
 /** Hauptstrecke eines Ortes. Die Runde schließt sich exakt, Start und Ziel liegen auf einer langen Geraden im Stadion. */
 const courses = new Map();
 export function courseTrack(venue, scale = 1) {
@@ -147,7 +183,7 @@ export function courseTrack(venue, scale = 1) {
     closeLoop(segs);
     courses.set(key, new Track({ name: venue.name, segments: segs.map((s) => [s.len, s.grade, (s.turn * 180) / Math.PI]), flat: tight ? 34 : 50,
       // Auch das Ende der präparierten Rückspur (+5 m) liegt auf Stadionhöhe.
-      flatAfter: STADIUM_EXIT + 5 + STEP, soft: tight ? 3 : 5, plunge: tight ? 1.7 : 1.25 }));
+      flatAfter: STADIUM_EXIT + 5 + STEP, profile: tight ? venue.shortProfile : null, soft: tight ? 3 : 5, plunge: tight ? 1.7 : 1.25 }));
   }
   return courses.get(key);
 }

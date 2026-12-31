@@ -5,7 +5,7 @@ import { formatGap, formatTime } from '../core/race.js';
 import { BOX_LEN, cornerLimit } from '../core/physics.js';
 import { clamp, lerp } from '../core/rng.js';
 import { NATIONS, fullName } from '../data/roster.js';
-import { outline, slopeColor } from './courseMap.js';
+import { elevationScale, outline, slopeColor } from './courseMap.js';
 
 const BRAKE = 0.12, TUCK = 0.27, EVEN = 0.56, HARD = 0.8; // Zonen des Temporeglers von unten; bei EVEN bleibt die Energie gleich
 const HTML = `
@@ -14,7 +14,7 @@ const HTML = `
 <div class="hud">
   <div class="rail">
     <div class="strip"><i data-h="progress"></i><b data-h="rank"></b><div class="info"><span data-h="gap"></span><span data-h="lap"></span></div><span data-h="shots" class="miss" hidden></span><div class="speed"><b data-h="speed"></b><small>km/h</small></div><button class="quit" data-h="pause" aria-label="Pause"><i></i></button></div>
-    <div class="under"><div class="terrain"><canvas class="map" width="288" height="384" aria-hidden="true"></canvas><span data-h="grade"></span></div>
+    <div class="under"><div class="terrain"><canvas class="map" width="288" height="384" aria-hidden="true"></canvas><span data-h="grade"></span><span data-h="hill" hidden></span></div>
       <div class="feed"><div class="board" data-h="board" hidden></div><div class="toast" data-h="toast" role="status"></div>
         <div class="chips"><span data-h="corner" class="chip warn" hidden></span><span data-h="near" class="chip" hidden></span><span data-h="lead" class="chip" hidden></span><span data-h="draft" class="chip" hidden>Windschatten<i><em></em></i></span></div></div></div>
   </div>
@@ -263,6 +263,15 @@ export class RaceView {
     h.progress.style.width = `${100 * clamp(me.state === 'done' ? 1 : fraction, 0, 1)}%`;
     h.progress.hidden = !onCourse && me.state !== 'done';
     h.grade.hidden = !onCourse;
+    const climbs = race.track.terrain.climbs;
+    const next = onCourse ? climbs.findIndex((c) => lap < c.end && c.start - lap <= 35) : -1;
+    h.hill.hidden = next < 0;
+    if (next >= 0) {
+      const hill = climbs[next], before = lap < hill.start;
+      const meters = Math.ceil((before ? hill.start : hill.end) - lap);
+      set(h.hill, `Berg ${next + 1}/${climbs.length}\n${before ? 'in' : 'noch'} ${meters} m`);
+      h.hill.classList.toggle('climbing', !before);
+    }
     if (onCourse) {
       const grade = Math.round(race.track.gradeAt(me.dist) * 100);
       set(h.grade, `${grade > 0 ? '↗ +' : grade < 0 ? '↘ ' : '→ '}${grade} %`);
@@ -336,8 +345,8 @@ export class RaceView {
   #profile() {
     const t = this.race.track, W = 288, H = 288;
     this.way = outline(t, W, H, 26);
-    const lo = Math.min(...t.y), hi = Math.max(...t.y);
-    this.prof = [...t.y].map((y, i) => [16 + (i / t.n) * (W - 32), 364 - ((y - lo) / (hi - lo)) * 64]);
+    const { lo, span } = elevationScale(t);
+    this.prof = [...t.y].map((y, i) => [16 + (i / t.n) * (W - 32), 364 - ((y - lo) / span) * 64]);
     const c = this.mapBase = Object.assign(document.createElement('canvas'), { width: W, height: 384 }), g = c.getContext('2d');
     g.fillStyle = 'rgba(7,26,50,.90)'; g.beginPath(); g.roundRect(0, 0, W, 384, 30); g.fill();
     g.lineCap = g.lineJoin = 'round';

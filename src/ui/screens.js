@@ -8,7 +8,7 @@ import { eventWeather, startField, waxLabel, CALENDAR, FOCUS, OFFSEASON, PLANS, 
 import { BEARDS, HAIR, HEADWEAR, KITS, LENS, SKIN, SKIS, STYLES } from '../render/looks.js';
 import { NATIONS, fullName } from '../data/roster.js';
 import { VENUES } from '../data/venues.js';
-import { courseMap } from './courseMap.js';
+import { courseMap, elevation } from './courseMap.js';
 
 export const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const n1 = (x) => x.toFixed(1).replace('.', ',');
@@ -145,6 +145,7 @@ function calendar(c) {
     return `<details class="${current ? 'active' : done ? 'past' : ''}" ${current ? 'open' : ''}>
       <summary><b>${String(i + 1).padStart(2, '0')}</b><span>${VENUES[e.venue].name}
       <small>${e.date}${ibu ? ' · IBU-Cup' : e.champs ? ' · WM' : ''}${peak ? ' · Formhöhepunkt' : ''}</small></span>${icon('m6 9 6 6 6-6')}</summary>
+      ${elevation(e.venue, LENGTHS[c.length].scale, true)}
       ${items.map((format, j) => {
         const r = races.find((x) => x.format === format);
         const label = done || current && j < c.raceIndex ? '–' : current && c.phase === 'event' && j === c.raceIndex ? 'Jetzt' : '';
@@ -159,10 +160,10 @@ function personalBests(c) {
   const records = Object.entries(c.records ?? {});
   if (!records.length) return '';
   const rows = records.map(([key, net]) => {
-    const [cup, venue, format, length, difficulty] = key.split('/');
+    const [cup, venue, format, length, difficulty, version] = key.split('/');
     if (!VENUES[venue] || !FORMATS[format] || !LENGTHS[length] || !DIFFICULTY[difficulty] || !Number.isFinite(net)) return '';
     return `<div><span>${VENUES[venue].name} · ${FORMATS[format].name}
-      <small>${cup === 'ibu' ? 'IBU-Cup' : 'Weltcup / WM'} · ${LENGTHS[length].name} · ${DIFFICULTY[difficulty].name}</small></span><b>${formatTime(net)}</b></div>`;
+      <small>${cup === 'ibu' ? 'IBU-Cup' : 'Weltcup / WM'} · ${LENGTHS[length].name} · ${DIFFICULTY[difficulty].name}${length === 'short' && !version ? ' · Altes Profil' : ''}</small></span><b>${formatTime(net)}</b></div>`;
   }).join('');
   return `<details class="bests"><summary>Persönliche Bestzeiten · ${records.length}</summary>${rows}</details>`;
 }
@@ -275,6 +276,16 @@ export function moreScreen(career, assist) {
   <section><h2>Spielstand</h2><p class="hint">Er liegt nur auf diesem Gerät.${document.documentElement.dataset.view ? ` Bildschirm: ${document.documentElement.dataset.view}` : ''}</p><div class="col"><button data-act="export">Spielstand sichern</button><label class="file">Spielstand laden<input type="file" accept="application/json,.json" data-import></label><button data-act="menu">Zum Hauptmenü</button></div></section>`);
 }
 
+function mountainReport(m) {
+  if (!m) return '';
+  const best = m.laps[0].map((_, j) => Math.min(...m.laps.map((lap) => lap[j])));
+  const rows = m.laps.map((lap, i) => `<tr><td>${i + 1}</td>${lap.map((t, j) => `<td class="${t === best[j] ? 'fastest' : ''}">${n1(t)}</td>`).join('')}</tr>`).join('');
+  return `<div class="mountain"><h3>Bergwertung <output>Platz ${esc(m.rank)} von ${esc(m.field)}</output></h3>
+    <p>${formatTime(m.total)} bergauf · ${m.rank === 1 ? 'Schnellste Bergzeit' : `${n1(m.gap)} s Rückstand`}</p>
+    <table><thead><tr><th>Runde</th>${m.laps[0].map((_, i) => `<th>Berg ${i + 1}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table>
+    <small>Zeit in Sekunden · Deine Bestzeit je Anstieg ist grün.</small></div>`;
+}
+
 function raceReport(s) {
   const a = s.analysis;
   if (!a) return '';
@@ -290,6 +301,7 @@ function raceReport(s) {
     <h2>Am Schießstand</h2>${details}
     <p class="hint">Puls bei Ankunft und Zeit auf der Matte. ${a.penalty ? `${a.penalty} Strafsekunden.` : ''}${a.crashes ? ` Stürze · ${a.crashes}` : ''}</p>
     ${delta ? `<p class="news ${a.delta < 0 ? 'good' : ''}">${delta}</p>` : ''}
+    ${mountainReport(a.mountain)}
     ${service ? `<h3>Skiservice <small>${esc(service.actual)} °C · ${esc(service.sky)}</small></h3>
       <p>${SKI_TYPES[service.ski]} · Wachs ${WAX[service.wax]} · ${waxLabel(service.quality)}</p>` : ''}
     ${trend ? `<details><summary>Zwischenzeiten und Platzierungen</summary>${trend}</details>` : `<p>Deine Staffelzeit · ${formatTime(a.net)}</p>`}

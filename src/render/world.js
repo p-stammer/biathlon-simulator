@@ -21,11 +21,17 @@ export class World {
     scene.add(this.root);
     this.path = new Path(race.track);
     this.ground = new Ground(race.track, race.stand, theme, noise);
+    this.hillMarkers = race.track.terrain.climbs.map(({ start, max }) => {
+      // Markierung vorziehen, wenn an gleicher Stelle ein Zeitnahmetor steht.
+      const gate = race.checkpoints.slice(0, 2).find((cp) => Math.abs(cp.dist - start) < 5);
+      return { distance: gate ? gate.dist - 6 : start, max };
+    });
     this.#surface();
     this.#sky();
     this.#scatter();
     this.#bridge();
     this.#timingGates();
+    this.#hillSigns();
     this.stadium = new Stadium(this.root, race, theme, this.ground);
   }
 
@@ -155,7 +161,8 @@ export class World {
     for (let j = 0; j < track.n; j++) {
       const s = j * step, g = track.grade[j], curve = track.curve[j];
       const timing = Math.abs(s - track.length / 3) < 3 || Math.abs(s - track.length * 2 / 3) < 3;
-      const zone = quiet(s) || timing ? 'stadium' : g > 0.055 ? 'climb' : rnd(Math.floor(j / zoneLen) * 17 + 5) < 0.62 ? 'forest' : 'meadow';
+      const hillSign = this.hillMarkers.some((hill) => Math.abs(hill.distance - s) < 3);
+      const zone = quiet(s) || timing || hillSign ? 'stadium' : g > 0.055 ? 'climb' : rnd(Math.floor(j / zoneLen) * 17 + 5) < 0.62 ? 'forest' : 'meadow';
       zones.push(zone);
       const fan = (d, n) => { for (let k = 0; k < n; k++) add('fan', s + rnd(j + k * 9) * step, d + (rnd(j * 31 + k * 7 + d) - 0.5) * 1.6, 0.92 + rnd(j + k * 3) * 0.16, (d > 0 ? 1.57 : -1.57) + (rnd(j * 5 + k) - 0.5), JACKETS[Math.floor(rnd(j * 3 + k * 11 + d) * JACKETS.length)]); };
       if (zone !== 'stadium') for (const sd of [-1, 1]) {
@@ -246,6 +253,28 @@ export class World {
         this.root.add(m);
       }
     }
+  }
+
+  /** Bergnummer und maximale Steigung auf derselben Seite wie die Außenkurve. */
+  #hillSigns() {
+    this.hillMarkers.forEach(({ distance, max }, i) => {
+      const side = this.track.curveAt(distance) > 0 ? -1 : 1;
+      const p = this.path.at(distance, side * (this.hw + 1.95));
+      const sign = new THREE.Group();
+      const mesh = new THREE.Mesh(merge([
+        part(box(0.13, 2.56, 0.13), '#42526a', [0, 0.72, 0]),
+        part(box(2.55, 1.08, 0.17), '#091f37', [0, 1.94, 0]),
+        part(box(2.55, 0.1, 0.19), '#ff6578', [0, 2.52, 0]),
+        part(box(0.28, 0.78, 0.28), '#ff6578', [0, 0.36, 0]),
+      ]), paint());
+      const map = textTexture(`BERG ${i + 1}   ${Math.round(max * 100)} %`, 3.45, '#091f37', '#ffffff');
+      const panel = new THREE.Mesh(new THREE.PlaneGeometry(2.5, 0.73), new THREE.MeshBasicMaterial({ map }));
+      panel.position.set(0, 1.94, 0.09);
+      sign.add(mesh, panel);
+      sign.position.set(p.x, this.ground.height(p.x, p.z), p.z);
+      sign.rotation.y = -p.h - side * 0.36;
+      this.root.add(sign);
+    });
   }
 
   /** Die Zeitnahme steht an den tatsächlichen Messpunkten der Rennlogik. */
