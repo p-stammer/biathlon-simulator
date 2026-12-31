@@ -20,9 +20,10 @@ export const POOLS = {
 
 /** Alle Werte starten bei `base`, dazu kommen `free` Punkte. Wer einen Wert senkt, bekommt Punkte zurück. */
 export const CLASSES = {
-  talent: { name: 'Junges Talent', age: 20, base: 60, free: 15, cap: 90, info: 'Startet schwächer, entwickelt sich aber am schnellsten.' },
-  pro: { name: 'Routinier', age: 25, base: 70, free: 20, cap: 93, info: 'Solide im Weltcup, noch Luft nach oben.' },
-  star: { name: 'Weltstar', age: 28, base: 80, free: 25, cap: 97, info: 'Siegfähig ab dem ersten Rennen, kaum noch Entwicklung.' },
+  talent: { name: 'Junges Talent', age: 20, base: 60, free: 15, cap: 90, info: 'Schnelle Entwicklung. Dein Weg in den Weltcup beginnt im IBU-Cup.' },
+  pro: { name: 'Routinier', age: 25, base: 70, free: 20, cap: 93, info: 'Zwei sichere Weltcup-Wochenenden. Überzeuge den Trainer.' },
+  star: { name: 'Weltstar', age: 28, base: 80, free: 25, cap: 97, info: 'Das Team erwartet Siege und eine WM-Medaille.' },
+  comeback: { name: 'Comeback', age: 32, base: 76, free: 18, cap: 94, info: 'Viel Erfahrung, wenig Fitness. Nutze zwei sichere Weltcup-Wochenenden für deine Rückkehr.' },
 };
 export const MIN_RATING = 35;
 export const pointsLeft = (klass, skills) => CLASSES[klass].free - ATTRS.reduce((s, a) => s + skills[a.key] - CLASSES[klass].base, 0);

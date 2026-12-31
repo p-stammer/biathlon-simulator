@@ -6,6 +6,13 @@ Biathlon-Spiel als Web-App, gebaut für das iPhone im Hochformat. Kein Build-Sch
 - **Testen:** `npm test` (Node 22)
 - **Auf dem iPhone:** Seite in Safari öffnen, Teilen, „Zum Home-Bildschirm“
 
+## Karriere spielen
+
+- Talente beginnen mit einem Sprint im IBU-Cup. Dort gibt es drei Aufstiegspunkte für die Top 5, zwei für die Plätze 6 bis 15 und einen für alle weiteren Plätze. Drei Punkte garantieren die nächste Nominierung.
+- Routinier, Weltstar und Comeback starten mit zwei garantierten Weltcup-Wochenenden. Eine Top-40-Platzierung im Weltcup oder bei der WM sichert das nächste Wochenende. Die Spielregeln sind vereinfacht.
+- In der Vorbereitung lässt sich ein Formhöhepunkt festlegen. Vor jeder Wettkampfwoche stehen ein Trainergespräch und die Wahl des Trainings an. Die Werte im Kopfbereich lassen sich aufklappen.
+- Bestehende Karrieren behalten Kader, Punkte und Rennfolge. Die neuen Saisonstatistiken werden ab dem Update erfasst.
+
 ## Aufbau
 
 | Ordner | Inhalt |

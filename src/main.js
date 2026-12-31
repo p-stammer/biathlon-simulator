@@ -1,6 +1,7 @@
+import { answerCoach } from './core/story.js';
 import { setSound } from './ui/audio.js';
 import { ATTRS, CLASSES, MIN_RATING, pointsLeft } from './core/attributes.js';
-import { applyRace, buildRace, createCareer, getPlayer, newSeason, playerStarts, rivalOf, standings, train, upgrade } from './core/season.js';
+import { CALENDAR, applyRace, buildRace, createCareer, getPlayer, newSeason, playerStarts, rivalOf, standings, train, upgrade } from './core/season.js';
 import { ceremony } from './render/podium.js';
 import { AvatarPreview } from './render/preview.js';
 import { RaceView } from './ui/raceView.js';
@@ -24,7 +25,7 @@ measure(); addEventListener('resize', measure); addEventListener('pageshow', mea
 let career = loadCareer(), closeCeremony;
 let result = null, view = null, busy = false, preview = null;
 let screen = 'menu', stage = 0, edit = null;
-const ui = { tab: 'home', plan: 'light', focus: 'balanced', table: 'total', leg: 3, assist: localStorage.getItem('biathlon-lenkhilfe') !== '0' };
+const ui = { home: 'today', tab: 'home', plan: 'light', focus: 'balanced', table: 'total', leg: 3, assist: localStorage.getItem('biathlon-lenkhilfe') !== '0' };
 const draft = { first: '', last: '', gender: 'm', nation: 'GER', klass: 'pro', height: 181, weight: 75, skills: draftFor('pro'), length: 'medium', difficulty: 'normal', looks: { style: 'kurz', hair: 'braun', beard: 'ohne', headwear: 'stirnband', lens: 'orange', skin: 'rosig', skis: 'rot' } };
 
 function render(keepScroll = true) {
@@ -61,7 +62,7 @@ function startRace() {
   const race = buildRace(career, true, Number(ui.leg));
   const leader = standings(career)[0];
   document.body.classList.add('racing');
-  view = new RaceView(app, race, { rivalId: rivalOf(career).id, yellowId: leader.points.total ? leader.id : null, assist: ui.assist, onDone: (race) => finishRace(race) });
+  view = new RaceView(app, race, { rivalId: race.ibu ? null : rivalOf(career).id, yellowId: !race.ibu && leader.points.total ? leader.id : null, assist: ui.assist, onDone: (race) => finishRace(race) });
   window.__view = view; // für automatische Tests
 }
 
@@ -91,7 +92,7 @@ function simulate(quiet = false) {
 const actions = {
   menu() { go('menu'); },
   help() { go('help'); },
-  resume() { ui.tab = 'home'; go('career'); },
+  resume() { ui.tab = 'home'; ui.home = 'today'; go('career'); },
   create() { stage = 0; go('create'); },
   'edit-look'() {
     const p = getPlayer(career);
@@ -118,13 +119,18 @@ const actions = {
   },
   start(button) {
     if (career && !button.dataset.sure) { button.dataset.sure = '1'; button.textContent = 'Alte Karriere überschreiben?'; return; }
-    career = createCareer(draft); result = null; ui.tab = 'home'; screen = 'career'; commit(false);
+    career = createCareer(draft); result = null; ui.tab = 'home'; ui.home = 'today'; screen = 'career'; commit(false);
   },
   train() { train(career, ui.plan, ui.focus); commit(false); },
   race: startRace,
   simulate: () => simulate(),
   skip: () => simulate(true),
-  continue() { result = null; ui.tab = 'home'; render(false); },
+  continue() {
+    const ibu = result.ibu;
+    result = null; ui.tab = 'home'; ui.home = 'today';
+    if (ibu) return simulate(true);
+    render(false);
+  },
   'new-season'() { newSeason(career); commit(false); },
   export() { exportCareer(career); },
 };
@@ -144,6 +150,7 @@ app.addEventListener('click', (e) => {
   const { act, tab, set, value, up } = b.dataset;
   if (act) actions[act]?.(b);
   else if (tab) { ui.tab = tab; render(false); }
+  else if (b.dataset.answer) { if (answerCoach(career, b.dataset.answer)) commit(false); }
   else if (up) { upgrade(career, up); commit(); }
   else if (b.dataset.step && e.detail === 0) step(b.dataset.step, Number(b.dataset.by)); // Tastatur
   else if (set === 'c-length') { career.length = value; commit(); }
@@ -183,13 +190,17 @@ app.addEventListener('input', (e) => {
   if (e.target.type === 'range') preview?.show(draft);
 });
 app.addEventListener('change', async (e) => {
-  if (e.target.matches?.('[data-rival]')) {
+  if (e.target.matches?.('[data-peak]') && career.phase === 'offseason') {
+    const index = Number(e.target.value);
+    career.story.peak = CALENDAR[index - 1] ? index : null;
+    commit();
+  } else if (e.target.matches?.('[data-rival]')) {
     career.rivalId = e.target.value;
     commit();
   } else if (e.target.matches?.('[data-import]')) {
     const file = e.target.files[0];
     const data = file && check(await file.text().then(JSON.parse).catch(() => null));
-    if (data) { career = data; result = null; ui.tab = 'home'; screen = 'career'; commit(false); } else e.target.parentElement.firstChild.textContent = 'Datei passt nicht, andere wählen';
+    if (data) { career = data; result = null; ui.tab = 'home'; ui.home = 'today'; screen = 'career'; commit(false); } else e.target.parentElement.firstChild.textContent = 'Datei passt nicht, andere wählen';
   } else if (e.target.dataset?.field && e.target.type !== 'text') render(); // Textfelder nicht neu zeichnen, sonst geht der Fokus verloren
 });
 

@@ -1,4 +1,5 @@
 import { SAVE_VERSION } from '../core/season.js';
+import { restoreChapter } from '../core/story.js';
 const KEY = 'biathlon-karriere';
 
 export function loadCareer() {
@@ -10,7 +11,7 @@ export function saveCareer(career) {
 
 export function check(data) {
   if (!data || data.version !== SAVE_VERSION || !Array.isArray(data.athletes) || !data.athletes.some((a) => a.isPlayer)) return null;
-  return data;
+  return restoreChapter(data);
 }
 export function exportCareer(career) {
   const url = URL.createObjectURL(new Blob([JSON.stringify(career)], { type: 'application/json' }));

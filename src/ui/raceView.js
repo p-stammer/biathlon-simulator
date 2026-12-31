@@ -157,7 +157,7 @@ export class RaceView {
         this.root.classList.add('telecast');
         panel.hidden = false;
         panel.dataset.stage = me.state;
-        panel.children[0].textContent = `${this.race.venue.name} · ${this.race.def.name}`;
+        panel.children[0].textContent = `${this.race.ibu ? 'IBU-Cup · ' : ''}${this.race.venue.name} · ${this.race.def.name}`;
         panel.children[1].textContent = `${me.bib} · ${fullName(me.athlete)}`;
       }
       const remaining = Math.max(this.hold, me.startTime - this.race.time);

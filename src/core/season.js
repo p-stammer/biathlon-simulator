@@ -1,3 +1,4 @@
+import { condition, goals, report, startChapter, trainMind } from './story.js';
 import { Rng, clamp } from './rng.js';
 import { ATTRS, CLASSES, POOLS, MAX_RATING, devFactor, overall } from './attributes.js';
 import { FORMATS, Race } from './race.js';
@@ -56,8 +57,9 @@ export function createCareer({ first, last, nation, gender, klass, height, weigh
   const career = {
     version: SAVE_VERSION, seed, tick: 1, length, difficulty, gender, year: 2026,
     athletes, phase: 'offseason', block: 4, eventIndex: 0, raceIndex: 0, event: null,
-    onTeam: true, seasonsDone: 0, pools: { fitness: 0, shooting: 0, technique: 0 }, news: [], stats: emptyStats(), history: [], lastRace: null,
+    onTeam: klass !== 'talent', seasonsDone: 0, pools: { fitness: 0, shooting: 0, technique: 0 }, news: [], stats: emptyStats(), history: [], lastRace: null,
   };
+  startChapter(career, klass);
   pushNews(career, `Willkommen im Kader von ${NATIONS[nation].name}! Noch zwei Trainingsmonate bis zum Saisonstart.`);
   return career;
 }
@@ -79,7 +81,7 @@ export function trainingPreview(career, plan) {
   const tired = p.fatigue > 65 ? 0.5 : 1;
   const rec = 0.75 + 0.005 * p.skills.recovery;
   return {
-    points: t.points * PACE * devFactor(p.age, overall(p.skills)) * tired,
+    points: t.points * PACE * devFactor(p.age, overall(p.skills)) * tired * (1 + (p.mind.motivation - 70) * 0.003),
     fatigue: t.fatigue < 0 ? t.fatigue * rec : t.fatigue / rec,
     halved: tired < 1,
   };
@@ -96,6 +98,7 @@ export function train(career, plan, focus) {
   }
   pushNews(career, `Training: ${Object.keys(POOLS).map((k) => `${POOLS[k]} +${gains[k].toFixed(1).replace('.', ',')}`).join(', ')}.`);
   p.fatigue = clamp(p.fatigue + t.fatigue, 0, 100);
+  trainMind(p, plan);
   for (const a of career.athletes) if (!a.isPlayer) a.fatigue = clamp(a.fatigue - 24, 4, 100);
   if (career.phase === 'offseason') {
     career.block++;
@@ -122,11 +125,12 @@ export function upgrade(career, key) {
 
 // ---------- Nominierung ----------
 
-/** Wie der Trainer einen Athleten sieht: halb Können, halb jüngste Ergebnisse. */
+/** Wie der Trainer einen Athleten sieht: halb Können, halb jüngste Ergebnisse, plus Vertrauen. */
 export function coachScore(a) {
   const skill = overall(a.skills);
-  if (!a.perf.length) return skill;
-  return 0.5 * skill + (0.5 * a.perf.reduce((x, y) => x + y, 0)) / a.perf.length;
+  const trust = a.mind ? (a.mind.trust - 50) * 0.11 : 0;
+  if (!a.perf.length) return skill + trust;
+  return trust + 0.5 * skill + (0.5 * a.perf.reduce((x, y) => x + y, 0)) / a.perf.length;
 }
 const performance = (rank) => clamp(96 - rank * 0.55, 45, 96);
 
@@ -142,23 +146,34 @@ export function nationRanking(career, nation) {
   return career.athletes.filter((a) => a.nation === nation).sort((a, b) => coachScore(b) - coachScore(a));
 }
 
+export function selectionReason(career) {
+  const s = career.story;
+  if (s.protected) return 'Top 40 am letzten Wochenende';
+  if (s.tickets >= 3) return 'Aufstieg aus dem IBU-Cup';
+  if (!career.seasonsDone && career.eventIndex < GRACE_EVENTS && s.path !== 'talent') return 'Garantierter Saisonstart';
+  return '';
+}
+
 function openEvent(career) {
+  const reason = selectionReason(career);
+  const debut = career.story.path === 'talent' && !career.seasonsDone && !career.eventIndex;
   const player = getPlayer(career);
   const team = [];
   const rng = rngFor(career);
   for (const [code, n] of Object.entries(NATIONS)) {
-    const list = nationRanking(career, code).filter((a) => a.isPlayer || !rng.chance(0.07)); // Pausen und Erkältungen schaffen Lücken
+    const list = nationRanking(career, code).filter((a) => a.isPlayer ? !debut : !rng.chance(0.07)); // Pausen und Erkältungen schaffen Lücken
     const squad = list.slice(0, n.quota);
-    const grace = career.seasonsDone === 0 && career.eventIndex < GRACE_EVENTS;
-    if (code === player.nation && grace && !squad.includes(player)) squad[squad.length - 1] = player;
+    if (code === player.nation && reason && !squad.includes(player)) squad[squad.length - 1] = player;
     team.push(...squad.map((a) => a.id));
   }
   const was = career.onTeam;
   career.onTeam = team.includes(player.id);
   const place = VENUES[CALENDAR[career.eventIndex].venue].name;
   if (was && !career.onTeam) pushNews(career, `Du wurdest für ${place} aus dem Team gestrichen. Trainiere weiter und empfiehl dich neu.`, 'bad');
-  if (!was && career.onTeam) pushNews(career, `Der Trainer holt dich für ${place} zurück ins Team!`, 'good');
-  career.event = { team, results: {}, points: {} };
+  if (!was && career.onTeam) pushNews(career, `Du bist in ${place} im Weltcup-Team!`, 'good');
+  career.story.protected = false;
+  if (career.onTeam) career.story.tickets = 0;
+  career.event = { team, results: {}, points: {}, reason: reason || (debut ? 'Debüt im IBU-Cup' : 'Trainerrang') };
   career.raceIndex = 0;
   career.phase = 'event';
 }
@@ -166,7 +181,8 @@ function openEvent(career) {
 // ---------- Rennen ----------
 
 export const currentEvent = (career) => CALENDAR[career.eventIndex];
-export const currentFormat = (career) => currentEvent(career).races[career.raceIndex];
+export const ibuPending = (c) => c.phase === 'event' && !c.onTeam && !c.event.ibuDone;
+export const currentFormat = (career) => ibuPending(career) ? 'sprint' : currentEvent(career).races[career.raceIndex];
 
 export function standings(career, key = 'total') {
   return career.athletes.slice().sort((a, b) => b.points[key] - a.points[key] || overall(b.skills) - overall(a.skills));
@@ -175,6 +191,11 @@ export function standings(career, key = 'total') {
 /** Startfeld des nächsten Rennens nach den Qualifikationsregeln. */
 export function startField(career) {
   const format = currentFormat(career);
+  if (ibuPending(career)) {
+    const reserves = career.athletes.filter((a) => !a.isPlayer && !career.event.team.includes(a.id));
+    reserves.sort((a, b) => overall(a.skills) - overall(b.skills));
+    return [getPlayer(career), ...reserves.slice(0, 32)].map((athlete) => ({ athlete }));
+  }
   const byId = new Map(career.athletes.map((a) => [a.id, a]));
   const team = career.event.team.map((id) => byId.get(id));
   if (format === 'pursuit') {
@@ -214,7 +235,8 @@ export function buildRace(career, manual, relayLeg = 3) {
   const prep = (e) => {
     const a = e.athlete;
     nationWax[a.nation] ??= rng.gauss() * 0.75;
-    return { ...e, fatigue: a.fatigue, wax: clamp(nationWax[a.nation] + rng.gauss() * 0.5, -2, 2) };
+    const form = a.isPlayer ? condition(career) : {};
+    return { ...e, power: form.power, calm: form.calm, fatigue: a.fatigue, wax: clamp(nationWax[a.nation] + rng.gauss() * 0.5, -2, 2) };
   };
   if (FORMATS[format].legs) {
     entries = entries.map((t) => {
@@ -232,10 +254,12 @@ export function buildRace(career, manual, relayLeg = 3) {
       entries = front.concat(back);
     }
   }
-  return new Race({
+  const race = new Race({
     format, venue: currentEvent(career).venue, entries, rng, length: career.length, difficulty: career.difficulty,
     playerId: manual ? 'player' : null,
   });
+  race.ibu = ibuPending(career);
+  return race;
 }
 
 /** Persönlicher Vergleich. Ohne Auswahl zählt der erste ähnlich starke Gegner im gemeinsamen Feld. */
@@ -271,7 +295,28 @@ export function applyRace(career, race) {
   const res = race.results();
   const player = getPlayer(career);
   const stats = career.stats;
+  const previous = goals(career);
   const summary = { format, venue: event.venue, champs: !!event.champs, rows: [], playerRank: null, points: 0 };
+
+  const updateStory = (me) => {
+    report(career, summary, me);
+    summary.achieved = goals(career).filter(([, done], i) => done && !previous[i][1]).map(([name]) => name);
+    player.mind.motivation = Math.min(100, player.mind.motivation + summary.achieved.length * 5);
+  };
+  if (!race.teams) summary.rows = res.map((r) => ({ rank: r.rank, id: r.athlete.id, nation: r.nation, name: fullName(r.athlete), net: r.net, gap: r.gap, misses: r.misses, shoots: r.shoots.map((s) => s.misses), me: !!r.athlete.isPlayer }));
+  if (race.ibu) {
+    const me = summary.rows.find((row) => row.me);
+    Object.assign(summary, { ibu: true, champs: false, playerRank: me.rank });
+    const before = player.fatigue;
+    player.fatigue = clamp(before + IBU_LOAD, 0, 100);
+    player.perf.push(clamp(83 - me.rank, 45, 85));
+    if (player.perf.length > 5) player.perf.shift();
+    career.event.ibuDone = true;
+    updateStory(me);
+    pushNews(career, `IBU-Cup · Platz ${me.rank}, Müdigkeit +${Math.round(player.fatigue - before)}. Aufstieg ${career.story.tickets}/3.`, 'good');
+    career.lastRace = summary;
+    return summary;
+  }
 
   for (const a of career.athletes) if (!race.skiers.some((s) => s.athlete === a) && !(a.isPlayer && !career.onTeam)) a.fatigue = clamp(a.fatigue - 9, 0, 100);
   for (const s of race.skiers) {
@@ -295,7 +340,6 @@ export function applyRace(career, race) {
       }
       career.event.points[a.id] = (career.event.points[a.id] ?? 0) + worldCupPoints(r.rank, format);
     }
-    summary.rows = res.map((r) => ({ rank: r.rank, id: r.athlete.id, nation: r.nation, name: fullName(r.athlete), net: r.net, gap: r.gap, misses: r.misses, shoots: r.shoots.map((s) => s.misses), me: !!r.athlete.isPlayer }));
     const mine = summary.rows.find((r) => r.me);
     if (mine) recordDuels(career, summary.rows, mine);
     if (mine) { summary.playerRank = mine.rank; summary.points = event.champs ? 0 : worldCupPoints(mine.rank, format); }
@@ -309,6 +353,7 @@ export function applyRace(career, race) {
     }
     if (!race.teams) stats.best = Math.min(stats.best ?? 999, summary.playerRank);
   }
+  updateStory(summary.rows.find((row) => row.me));
   career.lastRace = summary;
   career.raceIndex++;
   if (career.raceIndex >= event.races.length) endEvent(career, player);
@@ -316,7 +361,8 @@ export function applyRace(career, race) {
 }
 
 function endEvent(career, player) {
-  if (!career.onTeam) ibuCup(career, player);
+  career.story.response = '';
+  career.story.protected = !!career.event.protected;
   career.eventIndex++;
   career.event = null;
   career.raceIndex = 0;
@@ -326,24 +372,7 @@ function endEvent(career, player) {
   const rank = table.indexOf(player) + 1;
   const globes = ['total', 'sprint', 'individual', 'pursuit', 'mass'].filter((k) => player.points[k] > 0 && standings(career, k)[0] === player);
   career.stats.globes += globes.length;
-  career.history.push({ season: seasonLabel(career), rank, points: player.points.total, globes, winner: fullName(table[0]), overall: Math.round(overall(player.skills)) });
-}
-
-/** Wer nicht im Weltcup startet, läuft am selben Wochenende im IBU-Cup, kann sich dort empfehlen und wird davon müde. */
-function ibuCup(career, player) {
-  const rng = rngFor(career), ranks = [], before = player.fatigue;
-  let sum = 0;
-  const races = Math.min(3, currentEvent(career).races.length);
-  for (let i = 0; i < races; i++) {
-    const form = overall(player.skills) - player.fatigue * 0.06 + rng.gauss() * 6;
-    ranks.push(Math.round(clamp((78 - form) * 2.2, 1, 80)));
-    sum += form;
-    player.fatigue = clamp(player.fatigue + IBU_LOAD - 0.06 * player.skills.recovery, 0, 100);
-  }
-  player.perf.push(clamp(sum / races + 3, 45, 90)); // ein Urteil je Wochenende
-  if (player.perf.length > 5) player.perf.shift();
-  const best = Math.min(...ranks);
-  pushNews(career, `IBU-Cup: ${ranks.length > 1 ? `Plätze ${ranks.slice(0, -1).join(', ')} und ${ranks.at(-1)}` : `Platz ${ranks[0]}`}, Müdigkeit +${Math.round(player.fatigue - before)}.${best <= 10 ? ' Das hat der Trainer gesehen.' : ''}`, best <= 10 ? 'good' : 'info');
+  career.history.push({ goals: goals(career), season: seasonLabel(career), rank, points: player.points.total, globes, winner: fullName(table[0]), overall: Math.round(overall(player.skills)) });
 }
 
 /** Saisonwechsel: alle werden ein Jahr älter, Rücktritte und Nachwuchs. */
@@ -374,5 +403,6 @@ export function newSeason(career) {
   career.block = 0;
   career.eventIndex = 0;
   career.onTeam = true;
+  startChapter(career, career.story.path);
   pushNews(career, `Neue Saison ${seasonLabel(career)}: sechs Monate Vorbereitung liegen vor dir.`);
 }

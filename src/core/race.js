@@ -89,9 +89,10 @@ export class Race {
     const a = entry.athlete;
     const isPlayer = a.id === this.playerId;
     const phys = derive(a, { fatigue: entry.fatigue, wax: entry.wax, cpFactor: a.id === this.playerId || a.isPlayer ? 1 : this.diff.cp });
+    phys.cp *= entry.power ?? 1;
     phys.tank *= this.cfg.tank; // kurze Rennen: Energie leert und füllt sich schneller
     const sk = {
-      athlete: a, isPlayer, bib, startTime, team, leg, phys,
+      athlete: a, isPlayer, bib, startTime, team, leg, phys, calm: entry.calm ?? 0,
       state: 'waiting', track: this.track, dist, d, v: 0, vd: 0, slot: { dist, d },
       energy: 100, cap: 100, blown: false, pulse: 105, work: 0, wearRate: this.wearRate, risk: 0, demand: 0, ratio: 0, draft: 0, tuck: false,
       lap: 0, shoots: [], series: null, penaltyLeft: 0, timePenalty: 0, crashes: 0, nextCp: 0, lastSplit: null,
@@ -273,7 +274,7 @@ export class Race {
   #pressure(sk) {
     const stage = sk.lap / (this.def.laps - 1);
     const rank = sk.lastSplit?.rank ?? 30;
-    return clamp(0.15 + 0.45 * (stage >= 1 ? 1 : stage * 0.5) + (rank <= 6 ? 0.4 : rank <= 15 ? 0.2 : 0), 0, 1);
+    return clamp(0.15 + 0.45 * (stage >= 1 ? 1 : stage * 0.5) + (rank <= 6 ? 0.4 : rank <= 15 ? 0.2 : 0) - sk.calm, 0, 1);
   }
 
   #enterRange(sk) {

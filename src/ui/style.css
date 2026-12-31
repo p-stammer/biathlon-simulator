@@ -41,7 +41,7 @@ input[type=range]{display:block;width:100%;height:44px;margin:0;accent-color:var
 .seg{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}.seg button{flex:1 0 auto}.seg [aria-pressed=true],.plans [aria-pressed=true]{background:#113e49;color:var(--blue);box-shadow:inset 0 0 0 1.5px var(--blue)}
 .seg button{font-size:15px;padding-inline:10px}
 .seg button small{display:block;color:inherit;font-weight:500;margin-top:3px}
-.seg:has([data-set=klass]){display:grid;grid-template-columns:repeat(3,1fr)}
+.seg:has([data-set=klass]){display:grid;grid-template-columns:repeat(2,1fr)}
 [data-set=klass]{padding:10px 3px!important}
 .seg:has([data-set=focus]){display:grid;grid-template-columns:repeat(2,1fr)}
 button[data-value=technique]{padding-inline:3px;font-size:14px}
@@ -235,3 +235,43 @@ main h2{overflow-wrap:anywhere}
 .podium li:last-child{--medal:#faab7b}
 .podium strong{position:absolute;top:-16px;left:calc(50% - 15px);width:30px;line-height:30px;border-radius:50%;background:var(--medal);color:var(--ink);box-shadow:0 3px 6px #0005}
 .podium small{display:block;margin-top:5px}
+
+/* Karriere */
+.vitals{margin:0 16px 8px;padding:0 4px}
+.vitals summary{display:grid;grid-template-columns:repeat(3,1fr) 18px;gap:12px;align-items:center;list-style:none;cursor:pointer}
+.vitals summary::-webkit-details-marker{display:none}
+.vitals summary span{color:#c1d5e8;font-size:14px}
+.vitals summary b{color:white;float:right;font:700 18px "Barlow Semi Condensed",sans-serif}
+.vitals summary i{display:block;height:5px;border-radius:4px;overflow:hidden;background:var(--pale);margin-top:7px}
+.vitals summary u{display:block;height:100%;background:var(--blue)}
+.vitals summary span:nth-child(2) u{background:#ffb36b}
+.vitals summary span:last-of-type u{background:#84afff}
+.vitals[open] .symbol{transform:rotate(180deg)}
+.agenda{padding:0 12px;border-bottom:1px solid var(--line)}
+.agenda .seg{flex-wrap:nowrap;margin:5px 0 0}
+.agenda .seg button{border-radius:0;background:none;color:var(--soft);padding:10px 4px;font-size:16px}
+.agenda .seg [aria-pressed=true]{color:var(--blue);box-shadow:inset 0 -3px currentColor}
+.coach,.targets{background:linear-gradient(140deg,#163d55,#10253f 58%)}
+.coach .eyebrow{display:flex;align-items:center;gap:9px}
+.coach h2{margin:14px 0 20px;line-height:1.22;font-size:22px}
+.coach button{width:100%;display:flex;align-items:center;justify-content:space-between;text-align:left;background:#1b3b58;margin-top:8px;padding:11px 13px}
+.coach button:last-child{background:transparent}
+.coach button small{display:block;font-size:14px;color:#c0d0e7;font-weight:500}
+.coach .symbol,.targets output,.targets .achieved{color:var(--blue)}
+.targets output{float:right}
+.targets h2,.press h2{margin-bottom:18px}
+.targets div,.press p:not(.eyebrow){border-top:1px solid #ffffff20;padding:12px 0;display:flex;gap:10px;align-items:center;margin:0}
+.press p:nth-of-type(2){font:700 22px/1.2 "Barlow Semi Condensed",sans-serif}
+.peak{margin:10px 0 0;font-size:15px}
+@media(max-width:365px){.vitals{margin-inline:9px}.vitals summary{gap:7px}.vitals summary span{font-size:12px}.vitals summary b{font-size:15px}}
+.peak summary{cursor:pointer;line-height:42px;border-block:1px solid var(--line);font-weight:600}
+.peak summary b{color:var(--blue);float:right}
+@media(max-height:700px){
+  .head{padding:calc(12px + var(--sat)) 14px 14px}
+  .head h1{font-size:26px}
+  .head p{font-size:13px}
+  .ovr{font-size:26px;padding:4px 8px}
+  .coach,.training{padding:12px}
+  .coach h2{font-size:19px;margin:10px 0}
+  .coach button{padding:7px 10px}
+}
