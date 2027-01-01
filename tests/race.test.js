@@ -188,3 +188,20 @@ test('Saisonquote zÃ¤hlt Nachlader und gewichtet jeden Schuss gleich, auch bei Ã
   });
   assert.equal(seasonShooting().races, 0);
 });
+
+test('Weltklasse zielt bei normalem Puls wesentlich ruhiger, bei Maximalbelastung schwindet der Vorteil', () => {
+  for (const position of ['prone', 'standing']) {
+    const at = (value, pulse) => aimProfile(athlete({ skills: { ...skills(75), [position]: value } }), position, { pulse });
+    for (const pulse of [120, 155]) {
+      const pro = at(95, pulse), mid = at(75, pulse);
+      assert.ok(pro.amp < mid.amp / 3 && pro.breath < mid.breath / 2);
+      assert.ok(pro.settle < mid.settle / 2 && pro.win > mid.win + 1);
+      assert.ok(pro.offset < mid.offset * 0.7);
+      assert.equal(pro.zone, mid.zone);
+      assert.equal(pro.load, mid.load);
+      assert.ok(at(99, pulse).amp < pro.amp);
+    }
+    assert.ok(at(95, 185).amp > at(95, 155).amp * 2.5);
+    assert.ok(at(95, 185).amp < at(75, 185).amp);
+  }
+});

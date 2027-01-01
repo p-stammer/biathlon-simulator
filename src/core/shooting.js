@@ -1,7 +1,7 @@
 import { clamp } from './rng.js';
 
 // Schießmodell. Die KI nutzt hitChance(), der Spieler das interaktive Modul in src/shooting/.
-// Beide lesen dieselben Fähigkeiten, damit Punkte für alle gleich viel wert sind.
+// Beide lesen dieselben Fähigkeiten für den jeweiligen Anschlag.
 
 /** pressure 0..1: wie viel gerade auf dem Spiel steht. */
 export function hitChance(athlete, position, { pulse = 150, pressure = 0, wind = 0 } = {}) {
@@ -39,16 +39,22 @@ export function aimProfile(athlete, position, { pulse, pressure = 0 }) {
   const k = athlete.skills;
   const s = k[position] / 99;
   const load = clamp((pulse - 115) / 85, 0, 1); // 1 beim Maximalpuls von 200
+  // Ab 75 wächst die zusätzliche Zielruhe bis zur Weltklasse. Bei hohem
+  // Puls (155 bis 185) geht der Bonus fließend zurück.
+  const skill = clamp((k[position] - 75) / 20, 0, 1);
+  const exertion = clamp((pulse - 155) / 30, 0, 1);
+  const control = skill ** 1.5 * (1 - 0.9 * exertion ** 2 * (3 - 2 * exertion));
   const nerves = 1 + 0.45 * pressure * (1 - k.nerves / 99);
   return {
     zone: ZONE[position],
-    amp: (position === 'standing' ? 2.45 : 0.86) * (2.05 - 1.52 * s) * (0.85 + 1.9 * load ** 1.5 * (1 - 0.4 * s)) * nerves,
+    amp: (position === 'standing' ? 2.45 : 0.86) * (2.05 - 1.52 * s) * (0.85 + 1.9 * load ** 1.5 * (1 - 0.4 * s)) * nerves * (1 - 0.57 * control),
+    offset: 1 - 0.35 * control, // Restabweichung beim Anschlag und Scheibenwechsel
     floor: 0.36 + 0.2 * (1 - s), // was selbst mit angehaltenem Atem bleibt
-    settle: 0.45 + 0.5 * (1 - s),
-    win: 1.6 + 1.5 * s - 1.2 * load,
+    settle: (0.45 + 0.5 * (1 - s)) * (1 - 0.5 * control),
+    win: 1.6 + 1.5 * s - 1.2 * load + 0.85 * control,
     load: loadTime(k.shootSpeed),
     setup: setupTime(k.shootSpeed),
-    breath: (position === 'standing' ? 1.2 : 0.6) * (0.6 + 0.9 * load),
+    breath: (position === 'standing' ? 1.2 : 0.6) * (0.6 + 0.9 * load) * (1 - 0.6 * control),
     pulseKick: 0.06 + 0.4 * load,
     rate: 2 + 2 * load,
   };

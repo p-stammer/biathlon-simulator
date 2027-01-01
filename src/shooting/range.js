@@ -53,14 +53,14 @@ export class RangeGame {
 
   /** Das Visier kommt neben dem Schwarzen an. */
   #aside() {
-    const a = Math.random() * TAU;
-    this.ax = Math.cos(a) * 2.1; this.ay = Math.sin(a) * 1.7;
+    const a = Math.random() * TAU, offset = this.q.offset;
+    this.ax = Math.cos(a) * 2.1 * offset; this.ay = Math.sin(a) * 1.7 * offset;
   }
 
   /** Nach dem Schuss: Der Lauf schwenkt zur nächsten offenen Scheibe, so schnell wie das Schießtempo des Athleten. */
   #swing() {
     const n = this.series.shots.length, to = n < 5 ? n : this.series.hits.indexOf(false), a = Math.random() * TAU;
-    this.move = { from: this.view, to, x: this.ax, y: this.ay, dx: Math.cos(a) * 1.5, dy: Math.sin(a) * 1.3, done: 0, time: this.lock - SHOW };
+    this.move = { from: this.view, to, x: this.ax, y: this.ay, dx: Math.cos(a) * 1.5 * this.q.offset, dy: Math.sin(a) * 1.3 * this.q.offset, done: 0, time: this.lock - SHOW };
   }
 
   /** Visier relativ zur Scheibe `target`. */
