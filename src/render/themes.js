@@ -29,3 +29,18 @@ export const THEMES = {
   // Holmenkollen: Morgensonne, Schanze über dem Stadion
   oslo: t({ top: '#3f8ae0', horizon: '#ffe3cf', fog: '#efe4e2', sun: '#ffe0b0', sunPower: 2.3, sunPos: [-18, 15, 10], crowd: 1, special: 'jump', density: 0.65, trees: { spruce: 0.75, birch: 0.25 }, mountains: { ...base.mountains, height: 24, rock: '#6f8fae', snow: '#a9c0d6', line: 0.8 }, huts: '#a3342e' }),
 };
+
+// Ortsfarben, Brückenbau und Landschaft entlang der Loipe.
+export const SITES = {
+  kontiolahti:    { ink: '#123d82', accent: '#e5f7ff', bridge: 'timber', feature: 'logs' },
+  hochfilzen:     { ink: '#a51b32', accent: '#fff3ec', bridge: 'roof', feature: 'rock' },
+  legrandbornand: { ink: '#163688', accent: '#ff5269', bridge: 'roof', feature: 'hut' },
+  pokljuka:       { ink: '#12614f', accent: '#c4f98b', bridge: 'timber', feature: 'logs' },
+  ruhpolding:     { ink: '#175b9e', accent: '#c7f1ff', bridge: 'roof', feature: 'hut' },
+  antholz:        { ink: '#006554', accent: '#ff5652', bridge: 'truss', feature: 'rock' },
+  novemesto:      { ink: '#382671', accent: '#ff71c8', bridge: 'truss', feature: 'lamp' },
+  otepaeae:       { ink: '#0a396c', accent: '#58deff', bridge: 'truss', feature: 'flag' },
+  oberhof:        { ink: '#15473b', accent: '#ffd024', bridge: 'roof', feature: 'logs' },
+  oestersund:     { ink: '#132d75', accent: '#ffda42', bridge: 'truss', feature: 'lamp' },
+  oslo:           { ink: '#922338', accent: '#eff3ff', bridge: 'timber', feature: 'flag' },
+};

@@ -48,7 +48,18 @@ export function pisteTexture(snow, edges = true) {
     }
     g.lineWidth = 1.5;
     for (let i = 0; i < 26; i++) { const y = (i / 26) * h, sd = i % 2 ? 1 : -1, x = w / 2 + sd * (10 + rnd(i) * 135); g.strokeStyle = i % 3 ? 'rgba(255,255,255,.4)' : 'rgba(130,160,210,.23)'; for (const o of [0, -h, h]) { g.beginPath(); g.moveTo(x, y + o); g.lineTo(x + sd * 34, y + o - 74); g.stroke(); } }
-    if (edges) { g.fillStyle = '#217fb7'; g.fillRect(0, 0, 9, h); g.fillRect(w - 9, 0, 9, h); }
+    // Verdichtete Schneeränder mit leicht ungleichmäßiger Fräskante.
+    for (const side of [-1, 1]) {
+      const x = side < 0 ? 0 : w, width = side * -60;
+      const fringe = g.createLinearGradient(x, 0, x + width, 0);
+      fringe.addColorStop(0, '#6791bd66'); fringe.addColorStop(0.36, '#b8d4ed40'); fringe.addColorStop(1, '#eaf6ff00');
+      g.fillStyle = fringe; g.fillRect(x, 0, width, h);
+      for (let i = 0; i < 750; i++) {
+        g.fillStyle = i % 4 ? '#ffffffbb' : '#97b2cd55';
+        g.fillRect(x + width * rnd(7*i) ** 2, h*rnd(i+61), 1+3*rnd(i+51), 1+6*rnd(i+27));
+      }
+    }
+    if (edges) { g.fillStyle = '#217fb7'; g.fillRect(0, 0, 6, h); g.fillRect(w - 6, 0, 6, h); }
   });
   t.wrapT = THREE.RepeatWrapping;
   return t;

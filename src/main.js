@@ -1,3 +1,4 @@
+import { RACE_PLANS } from './core/ai.js';
 import { practice } from './ui/practice.js';
 import { SKI_TYPES, WAX } from './core/service.js';
 import { answerCoach } from './core/story.js';
@@ -163,6 +164,7 @@ app.addEventListener('click', (e) => {
     career.service = { ...career.service, [set]: value };
     commit();
   }
+  else if (set === 'racePlan' && Object.hasOwn(RACE_PLANS, value)) { career.plan = value; commit(); }
   else if (set === 'c-length') { career.length = value; commit(); }
   else if (set === 'c-difficulty') { career.difficulty = value; commit(); }
   else if (set === 'sound') { setSound(value === '1'); render(); }

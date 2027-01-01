@@ -1,3 +1,4 @@
+import { racePace } from '../core/ai.js';
 import { RaceAudio } from './audio.js';
 import { RaceScene } from '../render/scene.js';
 import { RangeGame } from '../shooting/range.js';
@@ -20,7 +21,7 @@ const HTML = `
   </div>
   <div class="steer" data-h="steer"><i></i><span>Zum Lenken ziehen</span></div>
   <button class="push" data-h="push" hidden>Anschieben</button>
-  <div class="tempo" data-h="tempo" role="slider" tabindex="0" aria-label="Tempo" aria-valuemin="0" aria-valuemax="100"><div class="groove"><em class="base"></em></div><i><span data-h="zone"></span></i></div>
+  <div class="tempo" data-h="tempo" role="slider" tabindex="0" aria-label="Tempo" aria-valuemin="0" aria-valuemax="100"><div class="groove"><em class="base"></em></div><em data-h="suggest" hidden></em><i><span data-h="zone"></span></i></div>
   <div class="foot"><div class="pulse" data-h="pulse"><i></i><b></b></div><div class="energy"><i data-h="cap"></i><i data-h="energy"></i><span data-h="etext"></span></div></div>
 </div>
 <div class="shoot" hidden><canvas></canvas><button class="trigger">Abzug</button><div class="ticker"></div></div>
@@ -199,6 +200,11 @@ export class RaceView {
     for (const e of race.drainEvents()) {
       if (this.range && e.type === 'shot' && !e.hit && e.sk !== me && this.#rival(e.sk, me)) this.#ticker(`${fullName(e.sk.athlete)} schießt daneben`);
       if (this.range && e.type === 'range-out' && e.sk !== me && this.#rival(e.sk, me)) this.#ticker(`${fullName(e.sk.athlete)} geht mit ${e.misses === 0 ? 'null Fehlern' : e.misses === 1 ? '1 Fehler' : `${e.misses} Fehlern`} raus`);
+      if (e.type === 'kick' && me.state === 'ski' && e.sk !== me && me.leg === e.sk.leg && me.lap === e.sk.lap
+        && Math.abs(e.sk.dist - me.dist) < 10 && !this.kickShown) {
+        this.#toast(`${e.sk.athlete.last} zieht an!`);
+        this.kickShown = true;
+      }
       if (e.type === 'counter' && e.sk.athlete.id === this.rivalId && !this.range) this.#toast(`${e.sk.athlete.last} greift an!`);
       if (e.sk !== me) continue;
       this.audio.event(e.type, e.hit ?? e.misses === 0);
@@ -296,6 +302,17 @@ export class RaceView {
     h.corner.hidden = !danger;
     if (danger) { set(h.corner, me.risk > 0 ? 'Du rutschst nach außen!' : 'Kurve: Tempo raus'); h.corner.classList.toggle('hot', me.risk > 0); }
     const toRange = me.lap < race.def.laps - 1 && me.state === 'ski' && me.track === race.track ? (me.lap + 1) * race.track.length - race.stand.fork - me.dist : 1e9;
+    const last = me.lap === race.def.laps - 1, remaining = race.total - me.dist;
+    h.suggest.hidden = !onCourse;
+    if (onCourse) {
+      const plan = racePace(me, { progress: clamp(me.dist / race.total, 0, 1), remaining, last, toRange }, me.track.gradeAt(me.dist));
+      const ratio = me.blown ? 0.6 : plan.ratio;
+      const pos = danger ? BRAKE / 2 : plan.tuck ? (BRAKE + TUCK) / 2
+        : ratio < 1 ? lerp(TUCK, EVEN, Math.max(0, 2 * ratio - 1))
+        : ratio < 1.4 ? lerp(EVEN, HARD, (ratio - 1) / 0.4) : lerp(HARD, 0.95, (ratio - 1.4) / (me.phys.maxRatio - 1.4));
+      h.suggest.style.bottom = `${100 * pos}%`;
+      if (last) set(h.lap, `${race.teams && me.leg < 3 ? 'Wechsel' : 'Ziel'} in ${Math.ceil(remaining)} m`);
+    }
     h.near.hidden = toRange > 130;
     if (!h.near.hidden) set(h.near, `Schießstand in ${Math.ceil(toRange / 10) * 10} m`);
     const lead = me.leadGap;

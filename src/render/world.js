@@ -1,5 +1,6 @@
 import * as THREE from '../../vendor/three.module.min.js';
 import { ball, box, cone, merge, paint, part, rnd, tube } from './geo.js';
+import { SITES } from './themes.js';
 import { NATIONS } from '../data/roster.js';
 import { Ground, Path, ribbon } from './ground.js';
 import { JACKETS, Stadium } from './stadium.js';
@@ -17,6 +18,7 @@ const noise = (x, z) => { // weiches Rauschen 0..1
 export class World {
   constructor(scene, race, theme) {
     Object.assign(this, { scene, race, theme, track: race.track, stand: race.stand, hw: race.track.halfWidth, time: 0 });
+    this.site = SITES[race.venueKey];
     this.root = new THREE.Group();
     scene.add(this.root);
     this.path = new Path(race.track);
@@ -167,6 +169,13 @@ export class World {
       const fan = (d, n) => { for (let k = 0; k < n; k++) add('fan', s + rnd(j + k * 9) * step, d + (rnd(j * 31 + k * 7 + d) - 0.5) * 1.6, 0.92 + rnd(j + k * 3) * 0.16, (d > 0 ? 1.57 : -1.57) + (rnd(j * 5 + k) - 0.5), JACKETS[Math.floor(rnd(j * 3 + k * 11 + d) * JACKETS.length)]); };
       if (zone !== 'stadium') for (const sd of [-1, 1]) {
         const seed = j * 7 + (sd + 1) * 131, r = rnd(seed);
+        const feature = this.site.feature;
+        if (j % 23 === (sd < 0 ? 6 : 17) && zone !== 'climb') {
+          const offset = feature === 'hut' ? 10 : feature === 'flag' ? 2 : 4;
+          add(feature, s, sd * (hw + offset), 1, sd * -1.57, feature === 'flag' ? this.site.accent : null);
+        }
+        if (zone === 'forest' && j % 4 === 1) add('drift', s, sd * (hw + 1.7), 0.6 + rnd(seed + 47) * 0.7);
+
         if (zone === 'forest' && r < T.density * 0.75) add(mixTree(rnd(seed + 9)), s, sd * (hw + 2.4 + rnd(seed + 1) ** 1.3 * 10), 0.85 + rnd(seed + 3) * 0.95, rnd(seed + 2) * 6);
         if (zone === 'meadow') {
           if (r > 0.97 || (T.village && r > 0.9)) add('hut', s, sd * (hw + 11 + rnd(seed + 1) * 16), 0.9 + rnd(seed + 2) * 0.5, sd * -1.57 + (rnd(seed + 6) - 0.5));
@@ -220,6 +229,17 @@ export class World {
       return parts;
     };
     const G = {
+      drift: [part(ball(1), (x, y) => y < 0.23 ? '#abc3dc' : '#f6faff', [0,-0.1,0], [0,0,0], [0.95,0.54,1.9])],
+      rock: [0,1,2].flatMap((i) => [
+        part(ball(1,0), '#5f6b76', [i-1,0,-0.2*i], [0,i,0], [1.4,1+i*0.45,1.25]),
+        part(ball(1,0), '#eaf3ff', [i-1,0.7+i*0.33,-0.2*i], [0,i,0], [1.22,0.52+i*0.11,1.12]),
+      ]),
+      logs: [0,1,2,3,4,5].flatMap((i) => {
+        const x = [-0.57,0,0.57,-0.285,0.285,0][i], y = [0.2,0.2,0.2,0.67,0.67,1.14][i];
+        return [part(tube(0.28,0.28,2.9), '#573629', [x,y,0], [1.57,0,0]),
+          part(tube(0.23,0.23,2.92), '#dfa876', [x,y,0], [1.57,0,0]),
+          part(ball(1,0), '#f4faff', [x,y+0.21,0], [0,0,0], [0.35,0.22,1.7])];
+      }),
       spruce: fir(6.6, 1.6, 0.65, false),
       snowy: fir(5.8, 1.55, 0.7, true),
       pine: fir(7, 1.45, 2.1, false),
@@ -281,7 +301,7 @@ export class World {
   #timingGates() {
     this.race.checkpoints.slice(0, 2).forEach(({ dist }, i) => {
       const group = new THREE.Group(), parts = [];
-      const width = this.hw + 0.96, ink = '#0a1e39', accent = '#41f3d9';
+      const width = this.hw + 0.96, { ink, accent } = this.site;
       for (const x of [-width, width]) {
         parts.push(part(box(0.66, 5.5, 0.63), ink, [x, 1.95, 0]));
         parts.push(part(box(0.85, 1.8, 0.86), '#175699', [x, 0.46, 0]));
@@ -313,8 +333,26 @@ export class World {
     B.push(part(box(w * 2 + 3, 0.5, 3), '#7a4a2a', [0, 4.6, 0]));
     for (const z of [-1.4, 1.4]) { B.push(part(box(w * 2 + 3, 0.12, 0.12), '#a9764a', [0, 5.8, z])); for (let x = -w; x <= w; x += 1.6) B.push(part(box(0.12, 1.2, 0.12), '#a9764a', [x, 5.3, z])); }
     for (let i = 0; i < 9; i++) B.push(part(tube(0.17, 0.2, 0.7, 6), JACKETS[i], [-w + 1 + i * ((w * 2 - 2) / 8), 5.4, 0.5]), part(ball(0.13), '#eec09b', [-w + 1 + i * ((w * 2 - 2) / 8), 5.9, 0.5]));
+    const { ink, accent, bridge } = this.site;
+    for (const sd of [-1, 1]) {
+      const x = sd * w;
+      B.push(part(box(1.13, 3.9, 0.18), ink, [x,2.2,1.55]));
+      for (let i=0; i<3; i++) B.push(part(box(1.13,0.14,0.2),accent,[x,1+i*0.32,1.55]));
+      if (bridge === 'roof') {
+        B.push(part(box(0.32,2.5,0.32), ink, [x,6,1.3]));
+        B.push(part(box(2*w+3,0.27,2.4), ink, [0,7.3,sd], [sd*0.36,0,0]));
+        B.push(part(box(2*w+3.1,0.22,2.5), '#f5fbff', [0,7.51,sd], [sd*0.36,0,0]));
+      } else {
+        const truss = bridge === 'truss';
+        B.push(part(tube(0.05,0.07,3.8), '#e6ecf1', [x,6.31,1.4]));
+        for (let i = 0; i < 3; i++) B.push(part(box(1.55,0.34,0.05), i === 1 ? accent : ink, [x+sd*0.78,7.85-i*0.34,1.4]));
+        if (truss) B.push(part(box(0.23,4.4,0.27), accent,[x*0.77,6.17,1.58],[0,0,-sd*0.63]));
+        else for (const z of [-1.22,1.22]) B.push(part(box(0.3,2.3,0.27), '#794629',[x*0.86,3.67,z],[0,0,sd*0.77]));
+      }
+    }
+    B.push(part(box(w*2+3,0.15,3.3),accent,[0,4.1,0]));
     const mesh = new THREE.Mesh(merge(B), paint()); mesh.castShadow = true; b.add(mesh);
-    const sign = new THREE.Mesh(new THREE.PlaneGeometry(6, 1), new THREE.MeshLambertMaterial({ map: textTexture(this.race.competition ?? 'BIATHLON WELTCUP', 6, '#0a47c2', '#ffffff') })); sign.position.set(0, 4.65, 1.56); b.add(sign);
+    const sign = new THREE.Mesh(new THREE.PlaneGeometry(w*2+3, 1.18), new THREE.MeshBasicMaterial({ map: textTexture(this.race.venue.name.toLocaleUpperCase('de'), 9, ink, '#ffffff') })); sign.position.set(0, 4.74, 1.7); b.add(sign);
     const half = Math.round(track.n * 0.5); let best = half, cost = 9;
     for (let j = half - Math.round(track.n * 0.1); j < half + track.n * 0.1; j++) { const q = Math.abs(track.curve[j]) * 30 + Math.abs(track.grade[j]) * 4 + Math.abs(j - half) * 0.002; if (q < cost) { cost = q; best = j; } }
     const p = path.at(best * track.step, 0, {});

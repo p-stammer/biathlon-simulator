@@ -171,3 +171,47 @@ test('Vorschau begrenzt die Müdigkeit und entspricht dem gewählten Trainingssc
     assert.deepEqual(c.pools, preview.gains);
   }
 });
+
+test('Drei schwache Einzelstarts führen zu einem begrenzten Formtief mit mehreren Auswegen', () => {
+  const c = prepare(make(74)), before = condition(c).form;
+  const race = (career, misses = 3, format = 'sprint', rank = 45) => {
+    const row = { rank, name: 'Spieler', shoots: [misses, 0], misses };
+    const summary = { venue: 'oslo', format, rows: [row] };
+    report(career, summary, row);
+    return summary.formEvent;
+  };
+  race(c); race(c); race(c, 2); // 80 % unterbricht die Serie
+  race(c); race(c);
+  assert.equal(condition(c).form, before);
+  assert.match(race(c), /Formkrise/);
+  assert.equal(condition(c).form, before - 5);
+  race(c, 0, 'relay');
+  report(c, { venue: 'oslo', format: 'sprint', rows: [{ name: 'A' }] }, null);
+  assert.equal(c.story.slump, 3);
+  const loaded = check(JSON.parse(JSON.stringify(c)));
+  getPlayer(loaded).fatigue = 17;
+  const fitness = getPlayer(loaded).mind.fitness;
+  assert.ok(answerCoach(loaded, 'reset'));
+  assert.ok(!answerCoach(loaded, 'reset'));
+  assert.equal(getPlayer(loaded).fatigue, 5);
+  assert.equal(getPlayer(loaded).mind.fitness, fitness - 6);
+  assert.equal(condition(loaded).slump, 0);
+  const podium = structuredClone(c);
+  podium.event = {};
+  assert.match(race(podium, 3, 'sprint', 3), /Zurück in Form/);
+  assert.match(race(structuredClone(c), 1), /Zurück in Form/);
+  race(c); race(c);
+  assert.equal(c.story.slump, 1);
+  assert.match(race(c), /vorbei/);
+  assert.equal(condition(c).form, before);
+});
+
+test('Nach verlorenem Vorjahr bietet der Trainer beim Saisonstart eine Revanche an', () => {
+  const c = prepare(make(74));
+  c.rivalId = c.athletes.find((a) => !a.isPlayer).id;
+  c.history.push({ season: '2025/26', duels: { [c.rivalId]: [2, 4] } });
+  c.seasonsDone = 1;
+  assert.match(coachMessage(c).text, /4 zu 2/);
+  assert.ok(answerCoach(c, 'challenge'));
+  assert.equal(c.story.challenge, c.rivalId);
+});

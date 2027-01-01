@@ -1,4 +1,5 @@
 import * as THREE from '../../vendor/three.module.min.js';
+import { SkiTrails } from './trails.js';
 import { SkierModel } from './skier.js';
 import { THEMES } from './themes.js';
 import { canvasTexture } from './textures.js';
@@ -37,6 +38,7 @@ export class RaceScene {
     sun.shadow.bias = -0.0012; sun.shadow.normalBias = 0.03;
     sc.add(sun, sun.target);
     this.world = new World(sc, race, T);
+    this.trails = new SkiTrails(this.world.root);
     // Kontakt zum Schnee bleibt auch bei abgeschalteter Schattenkarte sichtbar.
     const soft = canvasTexture(64, 64, (ctx) => {
       const fade = ctx.createRadialGradient(32, 32, 1, 32, 32, 32);
@@ -152,6 +154,9 @@ export class RaceScene {
         : onMat ? (this.race.time - sk.via.since < 0.7 || s.leaveAt != null ? 'stand' : s.position === 'prone' ? 'prone' : 'standing')
         : sk.via.phase === 'in' && sk.via.path.length - sk.via.x < 5 ? 'stand' : 'skate';
       m.pose(sk, fresh ? 0 : dt, pose);
+      if (sk.track === this.world.track && sk.state === 'ski' && (sk === focus || i < 5)) {
+        this.trails.trace(m, sk, this.world.path, this.race.time);
+      }
       const slope = sk.state !== 'ski' && sk.state !== 'fallen' || sk.track !== this.world.track ? 0 : Math.atan(sk.track.gradeAt(sk.dist));
       m.group.rotation.set(slope, -p.h, m.lie * 1.35 * (sk.d > 0 ? 1 : -1));
       if (m.group.visible && i < NEAR_SHADOWS) {
@@ -217,7 +222,10 @@ export class RaceScene {
           stiff = 5; softLook = 5;
         } else {
           const back = focus.track.kind === 'penalty' ? 4.6 : 5.65, down = focus.state === 'fallen', a = at(-back, down ? focus.d * 0.35 : focus.d * 0.95), b = at(down ? 1.5 : focus.track.kind === 'penalty' ? 1.6 : 8.5, focus.d * 0.8);
-          eye.set(a.x, Math.max(a.y + 2.62, p.y + 2.18), a.z); look.set(b.x, b.y + 0.35, b.z);
+          eye.set(a.x, Math.max(a.y + 2.62, p.y + 2.18), a.z);
+          // Den Blick durch die Kurve führen, ohne den Läufer aus der Bildmitte zu verlieren.
+          const follow = this.wide || focus.track.kind === 'penalty' ? 0 : 0.39;
+          look.set(b.x + (p.x - b.x) * follow, b.y + 0.35 + (p.y - b.y + 0.92) * follow, b.z + (p.z - b.z) * follow);
           this.settle = Math.min(1, (this.settle ?? 1) + dt / 1.5); // nach dem Schießstand weich zurück
           stiff = 5 + 9 * this.settle; softLook = 5 + 4 * this.settle;
         }

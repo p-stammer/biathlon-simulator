@@ -99,7 +99,7 @@ export class Race {
       energy: 100, cap: 100, blown: false, pulse: 105, work: 0, wearRate: this.wearRate, risk: 0, demand: 0, ratio: 0, draft: 0, tuck: false,
       lap: 0, shoots: [], series: null, penaltyLeft: 0, loopStart: null, loopTime: 0, timePenalty: 0, crashes: 0, nextCp: 0, lastSplit: null,
       finish: null, net: null, pushing: false, phase: this.rng.next() * 6,
-      brain: { ...makeBrain(this.rng), tactic: tacticOf(a), opponent: entry.opponent }, ctl: null, ctlAt: -1,
+      brain: { ...makeBrain(this.rng), tactic: tacticOf(a), plan: entry.plan, opponent: entry.opponent }, ctl: null, ctlAt: -1,
     };
     this.skiers.push(sk);
     return sk;

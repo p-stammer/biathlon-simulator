@@ -1,3 +1,5 @@
+import { careerDuels } from './history.js';
+import { RACE_PLANS } from './ai.js';
 import { raceAnalysis } from './analysis.js';
 import { prepareSkis, raceWeather, waxTip } from './service.js';
 import { condition, goals, headline, report, startChapter, trainMind } from './story.js';
@@ -236,6 +238,7 @@ export function buildRace(career, manual, relayLeg = 3) {
   const nationWax = {}, weather = eventWeather(career);
   const rival = !ibuPending(career) && !FORMATS[format].legs ? rivalOf(career).id : null;
   let service;
+  const plan = Object.hasOwn(RACE_PLANS, career.plan) ? career.plan : 'steady';
   const prep = (e) => {
     const a = e.athlete;
     nationWax[a.nation] ??= rng.gauss() * 0.75;
@@ -244,7 +247,7 @@ export function buildRace(career, manual, relayLeg = 3) {
     const equipment = prepareSkis(weather, choice, nationWax[a.nation] * 0.55 + rng.gauss() * 0.28);
     if (a.isPlayer) service = equipment;
     const opponent = a.isPlayer ? rival : a.id === rival ? 'player' : null;
-    return { ...e, opponent, power: form.power, calm: form.calm, fatigue: a.fatigue, wax: equipment.quality, equipment };
+    return { ...e, opponent, plan: a.isPlayer ? plan : null, power: form.power, calm: form.calm, fatigue: a.fatigue, wax: equipment.quality, equipment };
   };
   if (FORMATS[format].legs) {
     entries = entries.map((t) => {
@@ -273,6 +276,7 @@ export function buildRace(career, manual, relayLeg = 3) {
   race.weather = weather;
   race.wind = weather.wind;
   race.service = service;
+  race.plan = plan;
   return race;
 }
 
@@ -300,6 +304,12 @@ function recordDuels(career, rows, me) {
     d.recent = [...(d.recent ?? []), won].slice(-5);
     if (r.id === career.rivalId) {
       const player = getPlayer(career);
+      const { wins, losses, past } = careerDuels(career, r.id);
+      if (past.length && (wins === losses || wins + (won ? 1 : -1) === losses)) {
+        const score = `${wins + Number(won)}:${losses + Number(!won)}`;
+        const note = wins === losses ? `${won ? player.last : r.name} übernimmt die Führung` : 'Gleichstand';
+        headline(career, `${note} im Karriereduell · ${player.last} gegen ${r.name} steht jetzt ${score}.`);
+      }
       if (d.streak === 3 || (won && run <= -2)) {
         player.mind.confidence = Math.min(100, player.mind.confidence + 5);
         headline(career, d.streak === 3 ? `${player.last} schlägt ${r.name} zum dritten Mal in Folge.` : `${player.last} beendet die Niederlagenserie gegen ${r.name}.`);
@@ -323,6 +333,7 @@ export function applyRace(career, race) {
   const previous = goals(career);
   const summary = { format, venue: event.venue, champs: !!event.champs, rows: [], playerRank: null, points: 0 };
 
+  if (race.plan) summary.plan = race.plan;
   if (race.service) summary.service = { ...race.service, actual: race.weather.actual, sky: race.weather.sky };
   const updateStory = (me) => {
     report(career, summary, me);
@@ -387,6 +398,10 @@ export function applyRace(career, race) {
   return summary;
 }
 
+function duelTotals(career) {
+  return Object.fromEntries(Object.entries(career.duels ?? {}).map(([id, d]) => [id, [d.wins, d.losses]]));
+}
+
 function endEvent(career, player) {
   career.story.response = '';
   career.story.protected = !!career.event.protected;
@@ -399,11 +414,15 @@ function endEvent(career, player) {
   const rank = table.indexOf(player) + 1;
   const globes = ['total', 'sprint', 'individual', 'pursuit', 'mass'].filter((k) => player.points[k] > 0 && standings(career, k)[0] === player);
   career.stats.globes += globes.length;
-  career.history.push({ results: career.story.results ?? [], goals: goals(career), season: seasonLabel(career), rank, points: player.points.total, globes, winner: fullName(table[0]), overall: Math.round(overall(player.skills)) });
+  const duels = duelTotals(career);
+  career.history.push({ duels, results: career.story.results ?? [], goals: goals(career), season: seasonLabel(career), rank, points: player.points.total, globes, winner: fullName(table[0]), overall: Math.round(overall(player.skills)) });
 }
 
 /** Saisonwechsel: alle werden ein Jahr älter, Rücktritte und Nachwuchs. */
 export function newSeason(career) {
+  // Bei älteren Spielständen am Saisonende existiert nur noch die laufende Duellbilanz.
+  const previous = career.history.at(-1);
+  if (previous?.season === seasonLabel(career)) previous.duels ??= duelTotals(career);
   const rng = rngFor(career);
   career.year++;
   career.seasonsDone++;
@@ -431,5 +450,10 @@ export function newSeason(career) {
   career.eventIndex = 0;
   career.onTeam = true;
   startChapter(career, career.story.path);
+  const rival = career.athletes.find((a) => a.id === career.rivalId);
+  if (rival) {
+    const { wins, losses } = careerDuels(career, rival.id);
+    if (wins + losses) headline(career, `Neue Saison, altes Duell · ${getPlayer(career).last} gegen ${rival.last} steht ${wins}:${losses}.`);
+  }
   pushNews(career, `Neue Saison ${seasonLabel(career)}: sechs Monate Vorbereitung liegen vor dir.`);
 }

@@ -1,6 +1,7 @@
+import { careerDuels, careerRecords, seasonStats } from '../core/history.js';
 import { seasonShooting } from '../core/shooting.js';
 import { shotPlot } from './practice.js';
-import { TACTICS, tacticOf } from '../core/ai.js';
+import { RACE_PLANS, TACTICS, tacticOf } from '../core/ai.js';
 import { WAX, SKI_TYPES, waxTip } from '../core/service.js';
 import { coachMessage, condition, goals, stanceName } from '../core/story.js';
 import { soundEnabled } from './audio.js';
@@ -104,6 +105,7 @@ function dashboard(c, ui) {
     ${meter('Fitness', m.fitness)}${meter('Motivation', m.motivation)}${meter('Selbstvertrauen', m.confidence)}${meter('Erfahrung', m.experience)}
     <p class="hint">Fitness und Tagesform bestimmen dein Lauftempo. Müdigkeit kostet Energie. Motivation verbessert das Training. Erfahrung und Selbstvertrauen senken den Druck beim Schießen. Vertrauen zählt bei der Nominierung.</p></details>
     <div class="agenda">${seg('home', [['today', 'Heute'], ['goals', 'Ziele'], ['calendar', 'Kalender'], ['media', 'Presse']], ui.home)}</div>
+    ${c.story.slump ? `<p class="news bad">Formkrise · −5 Form für höchstens ${c.story.slump === 1 ? 'einen weiteren Einzelstart' : esc(c.story.slump) + ' weitere Einzelstarts'}. Ein Podest oder 85 % Treffer beenden das Tief.</p>` : ''}
     ${peak ? '<p class="news good">Formhöhepunkt · +16 Form an diesem Wochenende</p>' : ''}`;
 }
 
@@ -171,6 +173,14 @@ function personalBests(c) {
   return `<details class="bests"><summary>Persönliche Bestzeiten · ${records.length}</summary>${rows}</details>`;
 }
 
+function strategy(c) {
+  const plan = Object.hasOwn(RACE_PLANS, c.plan) ? c.plan : 'steady';
+  return `<section class="strategy"><h2>Rennplan</h2>
+    ${seg('racePlan', Object.entries(RACE_PLANS).map(([k, [title]]) => [k, title]), plan)}
+    <p>${RACE_PLANS[plan][1]}</p>
+    <p class="hint">Der gelbe Pfeil am Temporegler zeigt die Empfehlung. Bei der Simulation setzt die KI deinen Plan um.</p></section>`;
+}
+
 function serviceCard(c) {
   const w = eventWeather(c), wind = Math.round(Math.abs(w.wind) * 5);
   const ski = c.service?.ski ?? 'neutral', wax = c.service?.wax ?? 'all';
@@ -228,16 +238,18 @@ export function homeScreen(career, ui) {
   if (msg) return shell(career, 'home', state + coachPanel(msg));
   if (career.phase === 'event') {
     const ibu = ibuPending(career), e = currentEvent(career), fmt = currentFormat(career), f = FORMATS[fmt], starts = playerStarts(career);
+    const start = fmt === 'pursuit' && starts && career.event.results.sprint.find((r) => r.id === 'player');
     const why = !career.onTeam ? 'Dein IBU-Cup ist abgeschlossen. Weiter simuliert die restlichen Rennen.' : fmt === 'pursuit' ? 'Nur die besten 60 aus dem Sprint starten.' : fmt === 'mass' ? 'Nur die besten 25 im Weltcup und fünf vom Wochenende starten.' : fmt === 'relay' ? 'Vier andere waren dem Trainer lieber, oder dein Team stellt keine Staffel.' : '';
     return shell(career, 'home', `${state}<section class="next"><p class="eyebrow">${ibu ? 'IBU-Cup' : e.champs ? 'Weltmeisterschaft' : 'Weltcup'} ${VENUES[e.venue].name}, ${e.date}</p><h2>${f.name}</h2>
       <p>${f.legs ? '4 × ' : ''}${f.laps} Runden, ${f.shoots.map((s) => (s === 'prone' ? 'liegend' : 'stehend')).join(', ')}. ${f.timePenalty ? `${LENGTHS[career.length].timePenalty} Strafsekunden je Fehler.` : 'Strafrunde je Fehler.'}${f.spares ? ' Drei Nachlader je Schießen.' : ''}</p>
+      ${start ? `<p class="news">Startplatz ${start.rank} · ${start.rank === 1 ? 'Du eröffnest die Verfolgung' : n1(start.gap) + ' s Rückstand'}</p>` : ''}
       ${challenge && !ibu && starts && !f.legs && startField(career).some((e) => e.athlete.id === challenge.id) ? `<p class="news good">Heute · Revanche gegen ${esc(fullName(challenge))}</p>` : ''}
       ${s.rangeGoal && starts && !f.legs ? `<button class="range-goal" data-act="practice" data-position="${s.rangeGoal === 'prone' ? 'prone' : 'standing'}"><span>Schießziel · 4 von 5<small>Erste ${stanceName(s.rangeGoal)}serie</small></span>Üben ${arrow}</button>` : ''}
       ${s.promise ? '<p class="news">Dein Versprechen · Höchstens ein Fehler</p>' : ''}
       ${ibu ? `<p class="news good">${promotion(career)}</p>` : `<p class="hint">${career.onTeam ? esc(career.event.reason ?? 'Im Kader') : ''}</p>
       <ol class="days">${e.races.map((r, i) => `<li class="${i < career.raceIndex ? 'done' : i === career.raceIndex ? 'now' : ''}">${FORMATS[r].name}</li>`).join('')}</ol>`}
       ${starts && fmt === 'relay' ? `<h3>Deine Position</h3>${seg('leg', [[0, 'Start'], [1, '2.'], [2, '3.'], [3, 'Schluss']], ui.leg)}` : ''}
-      ${starts ? '' : `<p class="news bad">Nicht am Start. ${why}</p>`}</section>${starts ? serviceCard(career) : ''}<section><h2>Strecke</h2>${courseMap(e.venue, LENGTHS[career.length].scale, f.laps)}</section>`,
+      ${starts ? '' : `<p class="news bad">Nicht am Start. ${why}</p>`}</section>${starts ? strategy(career) + serviceCard(career) : ''}<section><h2>Strecke</h2>${courseMap(e.venue, LENGTHS[career.length].scale, f.laps)}</section>`,
     starts ? '<button data-act="simulate">Simulieren</button><button class="main" data-act="race">Rennen starten</button>' : `<button data-act="simulate">Ergebnis ansehen</button><button class="main" data-act="skip">Weiter</button>`);
   }
   const off = career.phase === 'offseason';
@@ -265,6 +277,48 @@ function shootingCard(c) {
     <button class="main" data-act="practice" data-position="${weaker}">Am Schießstand üben ${arrow}</button></section>`;
 }
 
+function careerBook(c) {
+  const b = careerRecords(c), player = getPlayer(c);
+  const value = (h, key) => h ? `<b>${esc(h[key])}</b> <small>${esc(h.season)}</small>` : '–';
+  const lines = Object.entries(b.disciplines).map(([format, d]) => `<tr><th>${FORMATS[format].name}</th>
+      <td>${d.starts}</td><td>${d.wins}</td><td>${esc(d.best)}.</td></tr>`).join('');
+  const archive = c.history.slice().reverse().map((h) => {
+    const s = seasonStats(h.results);
+    const title = `${esc(h.season)} · Rang ${esc(h.rank)} · ${esc(h.points)} Punkte`;
+    const medals = [0, 0, 0];
+    const races = (h.results ?? []).map((r) => {
+      // Vor Einführung der WM-Markierung gilt der damalige Kalender.
+      const champs = !r.ibu && (r.champs ?? CALENDAR.find((e) => e.venue === r.venue)?.champs);
+      if (champs && r.rank <= 3) medals[r.rank - 1]++;
+      const points = r.format === 'relay' || r.points == null ? '' : ` · ${esc(r.points)} Pkt.`;
+      return `<div><span>${VENUES[r.venue]?.name} · ${FORMATS[r.format]?.name}
+        <small>${r.ibu ? 'IBU-Cup' : champs ? 'WM' : 'Weltcup' + points}</small></span><b>${esc(r.rank)}.</b></div>`;
+    }).join('');
+    return `<details class="bests"><summary>${title}</summary>
+      <p>Gesamtsieg · ${esc(h.winner)}</p>
+      ${h.results ? `<p>Weltcup und WM · ${s.starts} Starts · ${s.wins} Siege · ${s.podiums} Podeste</p>` : '<p>Keine einzelnen Rennen aufgezeichnet.</p>'}
+      ${s.ibu ? `<p>IBU-Cup · ${s.ibu} Starts</p>` : ''}
+      ${medals.some(Boolean) ? `<p>WM · ${medals[0]} Gold · ${medals[1]} Silber · ${medals[2]} Bronze</p>` : ''}
+      ${s.accuracy == null ? '' : `<p>Trefferquote · ${s.accuracy} %</p>`}
+      ${h.goals ? `<p>${h.goals.filter(([, done]) => done).length}/3 Ziele erreicht · Stärke ${esc(h.overall)}</p>` : ''}
+      ${h.globes?.length ? `<p class="news good">Kugeln · ${h.globes.map((g) => FORMATS[g]?.name ?? 'Gesamt').join(' · ')}</p>` : ''}${races}</details>`;
+  }).join('');
+  const years = c.history.slice(0, c.seasonsDone).slice(-4).concat({ season: seasonLabel(c), points: player.points.total });
+  const max = Math.max(1, ...years.map((h) => h.points));
+  return `<section class="book"><p class="eyebrow">Weltcup · ${seasonLabel(c)}</p><h2>${player.points.total} Punkte</h2>
+    ${years.length > 1 ? `<div class="points-chart">${years.map((h) => `<div><b>${esc(h.points)}</b><i style="height:${Math.max(3, h.points/max*68)}px"></i><small>${esc(h.season)}</small></div>`).join('')}</div>` : ''}
+    <p class="hint">Weltcup und WM · ${b.current.starts} Starts · ${b.current.wins} Siege · ${b.current.podiums} Podeste</p>
+    <h3>Karriererekorde</h3>
+    ${lines ? `<table><thead><tr><th>Disziplin</th><th>Starts</th><th>Siege</th><th>Bestplatz</th></tr></thead><tbody>${lines}</tbody></table>
+      <p class="hint">${b.clean} fehlerfreie Rennen · Längste Podestserie ${b.streak} <br>Einzelstarts in Weltcup und WM seit Beginn der Aufzeichnung.</p>` : '<p class="hint">Disziplinrekorde erscheinen nach deinem ersten Einzelstart im Weltcup oder bei der WM.</p>'}
+    ${archive ? `<h3>Beste Saisonleistungen</h3>
+      <div class="record">Gesamtweltcup <span>${value(b.overall, 'rank')}</span></div>
+      <div class="record">Punkte <span>${value(b.points, 'points')}</span></div>
+      <div class="record">Siege <span>${value(b.wins, 'wins')}</span></div>
+      <div class="record">Podeste <span>${value(b.podiums, 'podiums')}</span></div>` : ''}
+    </section>${archive ? `<section><h2>Saisonarchiv</h2>${archive}</section>` : ''}`;
+}
+
 export function athleteScreen(career, page = 'skills') {
   const p = getPlayer(career), s = career.stats;
   const tabs = `<div class="agenda athlete-tabs">${seg('athletePage', [['skills', 'Fähigkeiten'], ['shooting', 'Schießen'], ['analysis', 'Analyse'], ['history', 'Bilanz']], page)}</div>`;
@@ -278,15 +332,12 @@ export function athleteScreen(career, page = 'skills') {
   }).join('')}`).join('')}</section>`);
   return show(`<section><h2>Bilanz · Weltcup und WM</h2><dl><div><dt>Rennen</dt><dd>${s.races}</dd></div><div><dt>Siege</dt><dd>${s.wins}</dd></div><div><dt>Podeste</dt><dd>${s.podiums}</dd></div><div><dt>Bestes Ergebnis</dt><dd>${s.best ? `${s.best}.` : '–'}</dd></div><div><dt>WM-Medaillen</dt><dd>${s.medals.join(' / ')}</dd></div><div><dt>Kugeln</dt><dd>${s.globes}</dd></div></dl>
   ${personalBests(career)}
-  ${career.history.slice().reverse().map((h) => {
-    const title = `${esc(h.season)} · Rang ${esc(h.rank)} · ${esc(h.points)} Punkte${h.goals ? ` · ${h.goals.filter(([, done]) => done).length}/3 Ziele` : ''}`;
-    return h.results?.length ? `<details class="bests"><summary>${title}</summary>${h.results.map((r) => `<div><span>${VENUES[r.venue]?.name} · ${FORMATS[r.format]?.name}${r.ibu ? ' · IBU' : ''}</span><b>${esc(r.rank)}.</b></div>`).join('')}</details>` : `<p>${title}</p>`;
-  }).join('')}</section>`);
+  </section>${careerBook(career)}`);
 }
 
 function duelCard(career) {
   const a = rivalOf(career), me = getPlayer(career);
-  const d = career.duels?.[a.id];
+  const d = career.duels?.[a.id], all = careerDuels(career, a.id);
   const [style, description] = TACTICS[tacticOf(a)];
   const options = career.athletes.filter((x) => !x.isPlayer).sort((a, b) => a.last.localeCompare(b.last, 'de'));
   return `<section class="duel">
@@ -294,6 +345,8 @@ function duelCard(career) {
     <select aria-label="Rivalen wählen" data-rival>${options.map((x) => `<option value="${esc(x.id)}" ${x === a ? 'selected' : ''}>${esc(fullName(x))} · ${x.nation}</option>`).join('')}</select>
     <p class="hint"><b>${style}</b> · ${description}</p>
     <div class="score"><b>Du</b><strong>${d?.wins ?? 0} : ${d?.losses ?? 0}</strong><b>${esc(a.last)}</b></div>
+    ${all.past.length ? `<details class="bests"><summary>Karriereduell · ${all.wins} : ${all.losses}</summary>
+      ${all.past.map((h) => `<div>${esc(h.season)}<b>${esc(h.wins)} : ${esc(h.losses)}</b></div>`).join('')}</details>` : ''}
     <div class="score">${me.points.total}<span>Weltcup-Punkte</span>${a.points.total}</div>
     ${d?.recent ? `<div class="recent"><span>Letzte Duelle</span>${d.recent.map((win) => `<b class="${win ? 'won' : ''}" aria-label="${win ? 'Sieg' : 'Niederlage'}">${win ? 'S' : 'N'}</b>`).join('')}</div>` : ''}
     ${d ? `<div class="score">${d.misses}<span>Schießfehler</span>${d.otherMisses}</div>
@@ -377,6 +430,7 @@ function raceReport(s) {
     ${plots ? `<details class="shot-detail"><summary>Trefferbilder und Atemrhythmus</summary>${plots}<p class="hint">Nur eigene Schüsse. Weißer Ring = Trefferzone, Pfeil = außerhalb des Bildes.</p></details>` : ''}
     ${delta ? `<p class="news ${a.delta < 0 ? 'good' : ''}">${delta}</p>` : ''}
     ${timeComparison(s)}
+    ${RACE_PLANS[s.plan] ? `<h3>Rennplan <output>${RACE_PLANS[s.plan][0]}</output></h3>` : ''}
     ${service ? `<h3>Skiservice <small>${esc(service.actual)} °C · ${esc(service.sky)}</small></h3>
       <p>${SKI_TYPES[service.ski]} · Wachs ${WAX[service.wax]} · ${waxLabel(service.quality)}</p>` : ''}
     ${trend ? `<details><summary>Zwischenzeiten und Platzierungen</summary>${trend}</details>` : a.leg ? '' : `<p>Deine Staffelzeit · ${formatTime(a.net)}</p>`}
@@ -395,18 +449,21 @@ export function resultScreen(career, s) {
   </dl></section>` : '';
   const rival = !s.ibu && !relay && me && s.rows.find((r) => r.id === career.rivalId);
   const duel = rival ? `<p class="news ${me.rank < rival.rank ? 'good' : ''}">Duell mit ${esc(rival.name)} · ${n1(Math.abs(me.net - rival.net))} s ${me.rank < rival.rank ? 'vorne' : 'zurück'}</p>` : '';
+  const celebration = !me || me.rank > 3 ? 'Siegerehrung' : me.rank === 1
+    ? s.champs ? 'Weltmeistertitel!' : s.ibu ? 'Sieg im IBU-Cup!' : 'Weltcupsieg!'
+    : s.champs ? (me.rank === 2 ? 'WM-Silber!' : 'WM-Bronze!') : 'Auf dem Podest!';
   const podium = s.rows.length < 3 ? '' : `<section class="podium" data-podium>
-    <p class="eyebrow">Siegerehrung</p><canvas aria-hidden="true"></canvas>
+    <p class="eyebrow">${celebration}</p><canvas aria-hidden="true"></canvas>
     <ol>${[1, 0, 2].map((i) => {
       const row = s.rows[i];
-      return `<li><strong>${i + 1}</strong>${esc(row.name)}<small>${formatTime(row.net)}</small></li>`;
+      return `<li class="${row.me ? 'own' : ''}"><strong>${i + 1}</strong>${esc(row.name)}<small>${formatTime(row.net)}</small></li>`;
     }).join('')}</ol>
   </section>`;
   const goal = s.rangeGoal;
   const goalResult = goal ? `<p class="news ${goal.won ? 'good' : 'bad'}">Schießziel ${goal.won ? 'erreicht' : 'verpasst'} · ${esc(goal.hits)} von 5 im ersten ${stanceName(goal.position)}anschlag${goal.change ? ` · ${goal.change > 0 ? '+' : ''}${esc(goal.change)} Selbstvertrauen` : ''}</p>` : '';
   const medal = s.champs && s.playerRank <= 3 && s.playerRank ? ` ${['Gold', 'Silber', 'Bronze'][s.playerRank - 1]} bei der WM!` : '';
   return `<header class="hero"><h1>${s.playerRank ? `Platz ${s.playerRank}` : FORMATS[s.format].name}</h1><p>${s.ibu ? 'IBU-Cup · ' : ''}${FORMATS[s.format].name} in ${VENUES[s.venue].name}.${medal}${s.points ? ` ${s.points} Weltcup-Punkte.` : ''}</p></header>
-  <main>${stats}${goalResult}${s.challenge ? `<p class="news ${s.challenge.won ? 'good' : 'bad'}">Revanche gegen ${esc(s.challenge.name)} · ${s.challenge.won ? 'Sieg · +8' : 'Niederlage · −3'} Vertrauen</p>` : ''}${s.promise ? `<p class="news">${esc(s.promise)}</p>` : ''}${s.ibu ? `<p class="news good">${promotion(career)}</p>` : ''}${(s.achieved ?? []).map((name) => `<p class="news good">Ziel erreicht · ${esc(name)} · +5 Motivation</p>`).join('')}${duel}${podium}${raceReport(s)}<section><table class="res"><tr><th></th><th>${relay ? 'Team' : 'Name'}</th><th>${relay ? 'Runden + Nachlader' : 'Fehler'}</th><th>Zeit</th></tr>${rows.map(row).join('')}</table></section></main><footer class="bar"><button class="main" data-act="continue">${s.ibu ? 'Weltcup simulieren' : 'Weiter'}</button></footer>`;
+  <main>${stats}${s.formEvent ? `<p class="news ${career.story.slump ? 'bad' : 'good'}">${esc(s.formEvent)}</p>` : ''}${goalResult}${s.challenge ? `<p class="news ${s.challenge.won ? 'good' : 'bad'}">Revanche gegen ${esc(s.challenge.name)} · ${s.challenge.won ? 'Sieg · +8' : 'Niederlage · −3'} Vertrauen</p>` : ''}${s.promise ? `<p class="news">${esc(s.promise)}</p>` : ''}${s.ibu ? `<p class="news good">${promotion(career)}</p>` : ''}${(s.achieved ?? []).map((name) => `<p class="news good">Ziel erreicht · ${esc(name)} · +5 Motivation</p>`).join('')}${duel}${podium}${raceReport(s)}<section><table class="res"><tr><th></th><th>${relay ? 'Team' : 'Name'}</th><th>${relay ? 'Runden + Nachlader' : 'Fehler'}</th><th>Zeit</th></tr>${rows.map(row).join('')}</table></section></main><footer class="bar"><button class="main" data-act="continue">${s.ibu ? 'Weltcup simulieren' : 'Weiter'}</button></footer>`;
 }
 
 function seasonEnd(career) {

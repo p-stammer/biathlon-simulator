@@ -32,6 +32,36 @@ export function makeBrain(rng) {
 /** Anteil der Restenergie, der zu diesem Zeitpunkt im Tank sein soll. */
 const energyPlan = (progress) => (progress < 0.8 ? 0.66 - 0.3 * progress + 0.3 * Math.exp(-progress * 18) : 0.42 - 2.2 * (progress - 0.8));
 
+export const RACE_PLANS = {
+  steady: ['Balance', 'Gleichmäßig laufen und in den Anstiegen zulegen.'],
+  conserve: ['Abwarten', 'Früher vor dem Stand entlasten und Kraft für einen späten Sprint sparen.'],
+  attack: ['Angreifen', 'Früh Druck machen und schon vor der Zielgeraden angreifen. Höherer Puls am Stand.'],
+};
+
+// Gemeinsame Empfehlung für die Simulation und die Markierung am manuellen Regler.
+export function racePace(sk, view, grade) {
+  const b = sk.brain, plan = b.plan;
+  const late = plan === 'conserve' || (!plan && b.tactic === 'sprint');
+  const early = plan === 'attack';
+  const reserve = late ? 0.09 : early ? -0.07 : 0;
+  const err = (sk.energy - (energyPlan(view.progress) + reserve) * sk.cap) / 100;
+  const approach = late ? 120 : early ? 55 : b.tactic === 'range' ? 120 : 85;
+  let ratio = 1.1 + b.pace + clamp(grade, -0.02, 0.1) * 2.6
+    + clamp(err, -0.35, 0.35) * (1.1 + 8 * Math.max(0, view.progress - 0.8));
+  if (b.tactic === 'mountain' && grade > 0.035 && err > -0.08) ratio += 0.07;
+  if (view.toRange < approach) ratio *= sk.pulse > 165 ? 0.82 : 0.93;
+  const finishing = view.last && view.remaining < (late ? 38 : early ? 170 : 110) + sk.athlete.skills.sprint * 1.3;
+  if (finishing) {
+    // Der Energieverbrauch oberhalb der Dauerleistung wächst quadratisch.
+    const seconds = view.remaining / Math.max(4, sk.v);
+    const budget = sk.energy * sk.phys.tank / (100 * sk.phys.cp * Math.max(1, seconds));
+    const extra = (Math.sqrt(1 + 3.2 * budget) - 1) / 1.6;
+    ratio = 1 + extra * (seconds < 6 ? 1.24 : late ? 0.94 : 1.08);
+  }
+  const tuck = (grade < -0.025 && sk.v > tuckSpeed(grade) - (sk.energy < 25 ? 1.5 : 0)) || sk.v > 11;
+  return { ratio: clamp(ratio, 0.3, availableRatio(sk)), tuck, approach, finishing, err };
+}
+
 /**
  * Entscheidet Tempo und Linie. view: { ahead[], behind[] (gap, d, sk), progress 0..1, remaining m, toRange m, massed }
  */
@@ -42,33 +72,39 @@ export function think(sk, view, race, dt) {
   const ctl = { ratio: 1, brake: 0, tuck: false, steer: 0, push: false };
 
   // 1. Solo-Tempo: am Berg investieren, bergab erholen, Energieplan einhalten
-  const err = sk.energy / 100 - energyPlan(view.progress) * (sk.cap / 100);
-  let solo = 1.1 + b.pace + clamp(grade, -0.02, 0.1) * 2.6 + clamp(err, -0.35, 0.35) * (1.1 + 8 * Math.max(0, view.progress - 0.8));
+  const { ratio: pace, tuck, approach, finishing, err } = racePace(sk, view, grade);
+  const solo = track.kind === 'penalty' ? 1.02 : pace;
   const mountain = b.tactic === 'mountain', sprinter = b.tactic === 'sprint';
-  if (mountain && grade > 0.035 && err > -0.08) solo += 0.07;
-  if (sprinter && view.progress < 0.8 && view.massed) solo -= 0.025;
-  const approach = b.tactic === 'range' ? 120 : 85;
-  if (view.toRange < approach) solo *= sk.pulse > 165 ? 0.82 : 0.93; // Puls vor dem Schießstand senken
-  if (track.kind === 'penalty') solo = 1.02;
 
   // 2. Rennsituation
-  const sprintFrom = (sprinter ? 45 : 110) + sk.athlete.skills.sprint * 1.3;
-  const finishing = view.last && view.remaining < sprintFrom;
   const lead = view.ahead.find((o) => o.gap < 16 && (o.gap > BOX_LEN || Math.abs(o.d - sk.d) < BOX_WIDTH)); // wer daneben läuft, zählt nicht
   const tail = view.behind.find((o) => o.gap < 5);
   let ratio = solo;
   let target = b.lane - Math.sign(track.curveAt(sk.dist + 6)) * -0.9 * clamp(Math.abs(track.curveAt(sk.dist + 6)) * 40, 0, 1);
 
   if (finishing) {
-    ratio = 1 + 1.15 * (sk.energy / 100) * p.tank / p.cp / Math.max(3, view.remaining / Math.max(4, sk.v));
-    ratio = Math.max(ratio, 1.05);
+    const opponent = (o) => o?.sk.lap === sk.lap && o.sk.leg === sk.leg;
+    const challenged = view.massed && (opponent(tail) || (opponent(lead) && lead.gap < 8));
+    const wait = challenged && opponent(lead) && lead.gap > BOX_LEN && lead.gap < 5
+      && (b.plan === 'conserve' || (!b.plan && sprinter)) && view.remaining > 65 && lead.sk.v >= sk.v - 0.3;
+    if (wait) {
+      // Im Windschatten bleiben, solange die Lücke nicht aufgeht.
+      target = lead.d;
+      ratio = Math.min(solo, Math.max(1, ratioFor(p, lead.sk.v, grade, sk.draft, 0.12)));
+    } else {
+      if (lead) target = passLane(sk, view, b);
+      if (challenged && sk.energy > 8 && view.remaining < 85) {
+        ratio = Math.min(availableRatio(sk), solo + 0.13);
+        if (!b.launched) { b.launched = true; race.emit('kick', sk); }
+      }
+    }
   } else if (view.massed && track.kind !== 'penalty' && now > b.nextThink && now > b.attackUntil) {
     b.nextThink = now + 4;
     const reserve = err > -0.08 && sk.energy > 28;
     const climbing = grade > 0.03;
     const p0 = (view.last ? 0.11 : 0.018) * (0.4 + 1.2 * b.aggression) * (climbing ? 1.6 : 0.5);
     // Nur ein echter Sichtkontakt in derselben Runde löst eine Reaktion aus.
-    const duel = b.opponent && [lead, tail].some((o) => o?.sk.athlete.id === b.opponent && o.sk.lap === sk.lap);
+    const duel = b.opponent && [lead, tail].some((o) => o?.sk.athlete.id === b.opponent && o.sk.lap === sk.lap && o.sk.leg === sk.leg);
     const counter = duel && view.last && view.remaining < 480 && !b.countered;
     if (reserve && (tail || lead) && view.toRange > 150 && (counter || race.rng.chance(p0 * (mountain && climbing ? 2 : 1)))) {
       b.attackUntil = now + race.rng.range(9, 16);
@@ -104,13 +140,13 @@ export function think(sk, view, race, dt) {
       target = passLane(sk, view, b);
     }
   } else {
-    b.behind = 0; b.wantPass = false; b.passSide = 0;
+    b.behind = 0; b.wantPass = false;
+    if (!finishing || !lead) b.passSide = 0;
     if (!attacking && !finishing && view.massed && tail && view.progress < 0.6) ratio *= 0.9 + 0.16 * view.progress; // vorne im Wind nicht überziehen
-    if (finishing && lead) target = passLane(sk, view, b);
   }
 
   // 4. Abfahrt und Kurven
-  if ((grade < -0.025 && sk.v > tuckSpeed(grade) - (sk.energy < 25 ? 1.5 : 0)) || sk.v > 11) ctl.tuck = true;
+  ctl.tuck = tuck;
   const look = Math.max(6, sk.v * 2.2);
   for (let x = 0; x <= look; x += 4) {
     const lim = cornerLimit(track, sk.dist + x, p.grip) * b.risk;
@@ -139,6 +175,9 @@ function passLane(sk, view, b) {
   let best = sk.d, cost = Infinity;
   for (let lane = -hw; lane <= hw; lane += 0.45) {
     let c = Math.abs(lane - sk.d) + (Math.sign(lane - lead.d) === b.passSide ? 0 : 0.5);
+    for (const o of view.behind) {
+      if (o.gap < 2.8 && Math.abs(o.d - lane) < BOX_WIDTH + 0.2 && o.sk.v > sk.v) c += 4;
+    }
     for (const o of view.ahead) {
       if (o.gap < 9 && Math.abs(o.d - lane) < BOX_WIDTH + 0.15 && o.sk.v < sk.v + 0.6) c += 6 - o.gap * 0.4;
     }

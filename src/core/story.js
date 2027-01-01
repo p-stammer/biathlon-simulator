@@ -1,3 +1,4 @@
+import { careerDuels } from './history.js';
 import { clamp, Rng } from './rng.js';
 import { FORMATS } from './race.js';
 import { overall } from './attributes.js';
@@ -54,8 +55,9 @@ export function condition(c) {
   const p = player(c), m = p.mind;
   const day = new Rng(c.seed + c.year * 337 + c.eventIndex * 131 + c.raceIndex * 11).int(-5, 5);
   const peak = c.phase === 'event' && c.story.peak === c.eventIndex + 1;
-  const form = bounded(65 + (m.fitness - 60) * 0.52 - p.fatigue * 0.24 + (peak ? 16 : 0) + (c.phase === 'event' ? day : 0));
-  return { form, peak, power: 1 + (form - 65) * 0.00072, calm: (m.confidence - 55) / 280 + (m.experience - 40) / 480 };
+  const slump = c.story.slump ? 5 : 0;
+  const form = bounded(65 - slump + (m.fitness - 60) * 0.52 - p.fatigue * 0.24 + (peak ? 16 : 0) + (c.phase === 'event' ? day : 0));
+  return { form, peak, slump, power: 1 + (form - 65) * 0.00072, calm: (m.confidence - 55) / 280 + (m.experience - 40) / 480 };
 }
 
 export function trainMind(p, plan) {
@@ -71,6 +73,31 @@ export function headline(c, text) {
 
 export const stanceName = (position) => position === 'prone' ? 'Liegend' : 'Stehend';
 
+// Einzelstarts zählen, unabhängig davon, ob die KI gelaufen ist.
+// Ein Podest oder eine sichere Serie beendet das Tief vorzeitig.
+function trackForm(c, summary, me, place) {
+  const s = c.story;
+  const accuracy = s.last.hits / s.last.shots;
+  if (s.slump) {
+    const back = accuracy >= 0.85 || me.rank <= 3;
+    if (back || --s.slump === 0) {
+      s.slump = 0;
+      s.dips = 0;
+      summary.formEvent = back ? `Zurück in Form in ${place} · ${s.last.hits} von ${s.last.shots} Treffern, Platz ${me.rank}.`
+        : 'Die Formkrise ist vorbei. Die nächsten Rennen beginnen wieder ohne Formabzug.';
+      headline(c, summary.formEvent);
+    }
+    return;
+  }
+  const struggling = accuracy < 0.75 && me.rank > (summary.ibu ? 10 : 25);
+  s.dips = struggling ? (s.dips ?? 0) + 1 : 0;
+  if (s.dips === 3) {
+    s.slump = 3;
+    summary.formEvent = 'Formkrise · Drei schwierige Rennen in Folge. Deine Form sinkt vorübergehend um 5.';
+    headline(c, `${player(c).last} sucht nach drei schwachen Schießleistungen den Anschluss.`);
+  }
+}
+
 export function report(c, summary, me) {
   const s = c.story, p = player(c), m = p.mind;
   const place = VENUES[summary.venue].name;
@@ -82,6 +109,7 @@ export function report(c, summary, me) {
   const shots = me.shoots.length * 5;
   s.clean += me.shoots.filter((n) => !n).length;
   s.last = { place, rank: me.rank, ibu: !!summary.ibu, hits: shots - me.misses, shots };
+  trackForm(c, summary, me, place);
   const positions = FORMATS[summary.format].shoots;
   const worst = Math.max(...me.shoots);
   // Nach einem vereinbarten Ziel nicht gleich die nächste Zusage verlangen.
@@ -138,6 +166,7 @@ export function report(c, summary, me) {
 }
 
 const options = {
+  reset: ['Belastung reduzieren', 'Formkrise beenden · −6 Fitness · −12 Müdigkeit'],
   challenge: ['Revanche annehmen', 'Vertrauen bei Sieg +8, sonst −3'],
   promise: ['Höchstens einen Fehler versprechen', 'Vertrauen bei Erfolg +10, sonst −5'],
   precision: ['Mindestens vier Treffer zusagen', 'Selbstvertrauen bei Erfolg +6, sonst −2'],
@@ -155,7 +184,11 @@ export function coachMessage(c) {
   const rival = c.athletes.find((a) => a.id === c.rivalId);
   const streak = c.duels?.[c.rivalId]?.streak;
   let text, keys;
-  if (s.peak === c.eventIndex + 1) {
+  const previous = rival && c.seasonsDone && careerDuels(c, rival.id).past.at(-1);
+  if (s.slump) {
+    text = 'Dir fehlt die Sicherheit. Wir können das Formtief mit einer Pause beenden. Oder du kämpfst dich mit 85 % Treffern oder einem Podest zurück.';
+    keys = ['reset', 'range'];
+  } else if (s.peak === c.eventIndex + 1) {
     text = 'Auf dieses Wochenende haben wir hingearbeitet. Willst du dich für das erste Rennen auf ein Schießziel festlegen?';
     keys = ['promise', 'calm'];
   } else if (p.fatigue >= 40) {
@@ -164,6 +197,9 @@ export function coachMessage(c) {
   } else if (rival && streak <= -2 && !s.challenge && !last?.ibu) {
     text = `${rival.last} hat dich ${-streak} Mal in Folge geschlagen. Traust du dir die Revanche beim nächsten gemeinsamen Einzelstart dieser Saison zu?`;
     keys = ['challenge', 'calm'];
+  } else if (!last && previous && previous.losses > previous.wins && !s.challenge) {
+    text = `Die letzte gemeinsame Saison ging mit ${previous.losses} zu ${previous.wins} an ${rival.last}. Willst du beim ersten gemeinsamen Einzelstart Revanche?`;
+    keys = ['challenge', 'team'];
   } else if (last?.weak && !s.rangeGoal) {
     const stance = stanceName(last.weak);
     text = `In ${last.place} hast du in einer ${stance}serie ${last.weakHits} von 5 getroffen. Schaffst du beim nächsten Start vier Treffer in der ersten ${stance}serie? Staffeln zählen hier nicht.`;
@@ -194,6 +230,13 @@ export function answerCoach(c, key) {
   if (!coachMessage(c)?.choices.some((o) => o.key === key)) return false;
   const p = player(c), m = p.mind;
   if (key === 'challenge') c.story.challenge = c.rivalId;
+  if (key === 'reset') {
+    c.story.slump = 0;
+    c.story.dips = 0;
+    p.fatigue = bounded(p.fatigue - 12);
+    m.fitness = bounded(m.fitness - 6);
+    headline(c, `${p.last} nimmt nach der Formkrise Belastung aus dem Training.`);
+  }
   if (key === 'precision') c.story.rangeGoal = c.story.last.weak;
   if (key === 'promise') c.story.promise = true;
   if (key === 'range') { c.pools.shooting++; p.fatigue = clamp(p.fatigue + 9, 0, 100); }

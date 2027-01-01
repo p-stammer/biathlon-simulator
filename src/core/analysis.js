@@ -31,7 +31,7 @@ export function raceAnalysis(c, race, summary, results) {
   summary.analysis = analysis;
   (c.story.results ??= []).push({
     venue: summary.venue, format: race.format, ibu: !!summary.ibu, rank: summary.playerRank, points: summary.points,
-    shooting: shootingStats(shots),
+    champs: !!summary.champs, shooting: shootingStats(shots),
   });
   // Startabstände der Verfolgung und wechselnde Staffelpositionen sind nicht vergleichbar.
   if (!race.teams && race.format !== 'pursuit') {
