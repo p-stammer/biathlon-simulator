@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { FORMATS, Race } from '../src/core/race.js';
-import { aimProfile, hitChance, markShot, seasonShooting, shootingStats, steadiness } from '../src/core/shooting.js';
+import { aimProfile, hitChance, markShot, seasonShooting, shootingStats, steadiness, sway, windShift } from '../src/core/shooting.js';
 import { NATIONS, buildField } from '../src/data/roster.js';
 import { athlete, rng, skills } from './helpers.js';
 
@@ -203,5 +203,28 @@ test('Weltklasse zielt bei normalem Puls wesentlich ruhiger, bei Maximalbelastun
     }
     assert.ok(at(95, 185).amp > at(95, 155).amp * 2.5);
     assert.ok(at(95, 185).amp < at(75, 185).amp);
+  }
+});
+
+test('Liegend bleibt das Visier auch relativ zum kleineren Trefferradius ruhiger', () => {
+  for (const value of [55, 75, 95]) for (const pulse of [120, 155, 185]) {
+    const a = athlete({ skills: skills(value) });
+    const prone = aimProfile(a, 'prone', { pulse }), standing = aimProfile(a, 'standing', { pulse });
+    assert.equal(prone.zone, 0.39);
+    assert.equal(standing.zone, 1);
+    assert.ok(prone.offset < standing.offset);
+    assert.ok(Math.abs(windShift(1, 'prone') / prone.zone - windShift(1, 'standing')) < 1e-9);
+    for (const held of [-1, 1]) {
+      const travel = (q) => {
+        let total = 0;
+        for (let i = 0; i < 300; i++) {
+          const t = i / 60;
+          const [x, y] = sway(q, t, steadiness(q, held), held < 0 ? 1 : 0, t * q.rate, (t * pulse / 60) % 1);
+          total += Math.hypot(x, y) / q.zone;
+        }
+        return total;
+      };
+      assert.ok(travel(prone) < 0.65 * travel(standing));
+    }
   }
 });

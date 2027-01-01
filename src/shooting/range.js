@@ -34,7 +34,7 @@ export class RangeGame {
     });
     on(canvas, 'pointermove', (e) => {
       if (this.paused || e.pointerId !== this.pid) return;
-      const k = 2.5 / SIZE / (Math.min(canvas.clientWidth, 520) / 2);
+      const k = (this.standing ? 2.5 : 1.25) / SIZE / (Math.min(canvas.clientWidth, 520) / 2);
       this.ax = clamp(this.ax + (e.clientX - this.px) * k, -3.6, 3.6);
       this.ay = clamp(this.ay + (e.clientY - this.py) * k, -3.6, 3.6);
       this.px = e.clientX; this.py = e.clientY;

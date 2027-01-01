@@ -44,17 +44,20 @@ export function aimProfile(athlete, position, { pulse, pressure = 0 }) {
   const skill = clamp((k[position] - 75) / 20, 0, 1);
   const exertion = clamp((pulse - 155) / 30, 0, 1);
   const control = skill ** 1.5 * (1 - 0.9 * exertion ** 2 * (3 - 2 * exertion));
+  // Schwankung relativ zum Trefferradius. Aufgestützte Ellbogen dämpfen
+  // liegend auch Atembewegung und Pulsschlag.
+  const stability = ZONE[position] * (position === 'prone' ? 0.62 : 1);
   const nerves = 1 + 0.45 * pressure * (1 - k.nerves / 99);
   return {
     zone: ZONE[position],
-    amp: (position === 'standing' ? 2.45 : 0.86) * (2.05 - 1.52 * s) * (0.85 + 1.9 * load ** 1.5 * (1 - 0.4 * s)) * nerves * (1 - 0.57 * control),
-    offset: 1 - 0.35 * control, // Restabweichung beim Anschlag und Scheibenwechsel
+    amp: 2.45 * stability * (2.05 - 1.52 * s) * (0.85 + 1.9 * load ** 1.5 * (1 - 0.4 * s)) * nerves * (1 - 0.57 * control),
+    offset: (position === 'prone' ? 0.5 : 1) * (1 - 0.35 * control), // Restabweichung beim Anschlag und Scheibenwechsel
     floor: 0.36 + 0.2 * (1 - s), // was selbst mit angehaltenem Atem bleibt
     settle: (0.45 + 0.5 * (1 - s)) * (1 - 0.5 * control),
     win: 1.6 + 1.5 * s - 1.2 * load + 0.85 * control,
     load: loadTime(k.shootSpeed),
     setup: setupTime(k.shootSpeed),
-    breath: (position === 'standing' ? 1.2 : 0.6) * (0.6 + 0.9 * load) * (1 - 0.6 * control),
+    breath: 1.2 * stability * (0.6 + 0.9 * load) * (1 - 0.6 * control),
     pulseKick: 0.06 + 0.4 * load,
     rate: 2 + 2 * load,
   };
@@ -79,7 +82,7 @@ export function sway(q, t, h, b, breath, beat) {
 }
 
 /** Windversatz in Scheibenradien; muss beim Zielen ausgeglichen werden. */
-export const windShift = (wind, position) => wind * (position === 'prone' ? 0.22 : 0.4);
+export const windShift = (wind, position) => wind * 0.4 * ZONE[position];
 
 // Für Rennen und freien Schießstand. Nachlader dürfen nur offene Scheiben schließen.
 export function markShot(series, target, hit) {
